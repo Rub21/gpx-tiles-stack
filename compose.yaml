@@ -49,6 +49,9 @@ services:
     # writes a lot: a big max_wal_size avoids a checkpoint every few seconds.
     # synchronous_commit=off can lose the last second of writes on a crash,
     # never corrupt the data; import and update run again without harm.
+    # jit=off: the tile queries go over many year partitions, so the planner
+    # turns the JIT on and each query spends about 200 ms compiling, 5 queries
+    # per tile. Without it a new tile takes 0.15 s, not 0.7 s.
     command:
       - postgres
       - -c
@@ -71,6 +74,8 @@ services:
       - random_page_cost=1.1
       - -c
       - effective_io_concurrency=200
+      - -c
+      - jit=off
     shm_size: 1g
     environment:
       POSTGRES_USER: gpxtiler
