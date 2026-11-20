@@ -122,7 +122,7 @@ Data (database, tiles, expire files) stays in `./data` and the `db-data` volume.
 
 ## The 2013 dump
 
-The last public GPX dump (https://planet.openstreetmap.org/gps/, 2013) is a tar with one file per trace. `tools/convert-2013.py` turns it into the planet-dump-ng format that gpxtiler reads, identifiable traces only. The `convert-2013` service downloads, unpacks and converts it in one stream (hours, nothing else is stored) and writes `data/gpx-planet-2013.gpx.bz2`:
+The last public GPX dump (https://planet.openstreetmap.org/gps/, 2013) is a tar with one file per trace. `tools/convert-2013.py` turns it into the planet-dump-ng format that gpxtiler reads, identifiable traces only, with the altitude of the points. The `convert-2013` service downloads, unpacks and converts it in one stream (hours, nothing else is stored) and writes `data/gpx-planet-2013.gpx.bz2`:
 
 ```
 docker compose run --rm convert-2013

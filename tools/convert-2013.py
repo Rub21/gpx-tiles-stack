@@ -14,7 +14,8 @@ traces are written. Nothing is stored on disk:
     xz -dc gpx-planet-2013-04-09.tar.xz | convert-2013.py | gpxtiler import -
 
 The 2013 dump has no upload file name, so <name> is the name of the file
-in the tar.
+in the tar. <ele> is copied, but not when it is 0: planet-dump-ng leaves a
+0 out, because the website stores a missing altitude as 0.
 """
 
 import sys
@@ -43,15 +44,28 @@ def read_metadata(f):
 
 
 def read_points(f):
-    """Return the <trkseg>s of one trace file as lists of (lat, lon, time)."""
+    """Return the <trkseg>s of one trace file as lists of (lat, lon, ele, time)."""
     segs = []
     for event, el in ET.iterparse(f, events=("start", "end")):
         if event == "start" and el.tag == GPX_NS + "trkseg":
             segs.append([])
         elif event == "end" and el.tag == GPX_NS + "trkpt":
-            segs[-1].append((el.get("lat"), el.get("lon"), el.findtext(GPX_NS + "time")))
+            segs[-1].append((el.get("lat"), el.get("lon"), ele_text(el.findtext(GPX_NS + "ele")),
+                             el.findtext(GPX_NS + "time")))
             el.clear()
     return [s for s in segs if s]
+
+
+def ele_text(text):
+    """Return the <ele> text to write, or None when it is missing, 0 or not
+    a number."""
+    try:
+        value = float(text)
+    except (TypeError, ValueError):
+        return None
+    if value == 0 or value != value or value in (float("inf"), float("-inf")):
+        return None
+    return text.strip()
 
 
 def write_trace(out, gpx_id, name, stamp, desc, tags, segs):
@@ -65,9 +79,14 @@ def write_trace(out, gpx_id, name, stamp, desc, tags, segs):
         out.write("  <osm:tag>%s</osm:tag>\n" % escape(t))
     for seg in segs:
         out.write("  <trkseg>\n")
-        for lat, lon, time in seg:
+        for lat, lon, ele, time in seg:
+            inner = ""
+            if ele:
+                inner += "<ele>%s</ele>" % escape(ele)
             if time:
-                out.write('   <trkpt lat="%s" lon="%s"><time>%s</time></trkpt>\n' % (lat, lon, time))
+                inner += "<time>%s</time>" % escape(time)
+            if inner:
+                out.write('   <trkpt lat="%s" lon="%s">%s</trkpt>\n' % (lat, lon, inner))
             else:
                 out.write('   <trkpt lat="%s" lon="%s"/>\n' % (lat, lon))
         out.write("  </trkseg>\n")
