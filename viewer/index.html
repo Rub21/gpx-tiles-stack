@@ -167,9 +167,11 @@ async function showTrace(id) {
   // osm.org has no trace page by id alone (it needs the user name), so link
   // the GPX download and iD with the trace loaded (iD asks to log in).
   const osm = `<a href="https://www.openstreetmap.org/traces/${id}/data" target="_blank">GPX</a> · <a href="https://www.openstreetmap.org/edit?gpx=${id}" target="_blank">open in iD</a>`;
+  const geojsonUrl = new URL(`traces/${id}`, tiles.replace("lines/{z}/{x}/{y}.png", ""));
+  const geojson = ` · <a href="${geojsonUrl}" target="_blank">GeoJSON</a>`;
   let r;
   try {
-    r = await fetch(new URL(`traces/${id}`, tiles.replace("lines/{z}/{x}/{y}.png", "")));
+    r = await fetch(geojsonUrl);
   } catch (e) {
     traceInfo.innerHTML = `<span class="no">tile server not reachable</span>`;
     return;
@@ -184,12 +186,12 @@ async function showTrace(id) {
   const name = p.name ? ` · ${p.name}` : "";
   if (!f.geometry) {
     map.getSource("trace-gpx").setData(empty);
-    traceInfo.innerHTML = `${id}${name}: loaded, no lines (one point?) · ${osm}`;
+    traceInfo.innerHTML = `${id}${name}: loaded, no lines (one point?) · ${osm}${geojson}`;
     return;
   }
   map.getSource("trace-gpx").setData(f);
   map.fitBounds(boundsOf(f.geometry), { padding: 60, maxZoom: 16, duration: 800 });
-  traceInfo.innerHTML = `${id}${name}: loaded, ${p.segments} segments, ${p.points} points (white line) · ${osm}`;
+  traceInfo.innerHTML = `${id}${name}: loaded, ${p.segments} segments, ${p.points} points (white line) · ${osm}${geojson}`;
 }
 const findTrace = showTrace;
 // Hide the white line to compare with the tiles below it.
