@@ -106,13 +106,15 @@ services:
 
   # PNG tiles on /lines/{z}/{x}/{y}.png. A tile is read from /data/tiles,
   # or drawn and kept there up to -cache-zoom. Above that it is drawn on
-  # every request.
+  # every request. -trace-max-points: /traces/{id} does not serve a trace
+  # with more points; 0 turns /traces/{id} off.
   serve:
     <<: *gpxtiler
     command: ["serve", "-listen", ":8080",
               "-tile-dir", "/data/tiles",
               "-cache-zoom", "${GPXTILER_CACHE_ZOOM:-14}",
-              "-colors", "${GPXTILER_COLORS:-64}"]
+              "-colors", "${GPXTILER_COLORS:-64}",
+              "-trace-max-points", "${GPXTILER_TRACE_MAX_POINTS:-100000}"]
     ports:
       - "${GPXTILER_PORT:-8080}:8080"
     labels:

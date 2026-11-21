@@ -181,6 +181,11 @@ async function showTrace(id) {
     traceInfo.innerHTML = `<span class="no">${id}: not loaded</span> · ${osm}`;
     return;
   }
+  if (r.status === 413) {
+    map.getSource("trace-gpx").setData(empty);
+    traceInfo.innerHTML = `<span class="no">${id}: too many points to show</span> · ${osm}`;
+    return;
+  }
   const f = await r.json();
   const p = f.properties;
   const name = p.name ? ` · ${p.name}` : "";
