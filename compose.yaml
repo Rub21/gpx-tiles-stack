@@ -42,7 +42,7 @@ x-tilekiln: &tilekiln
 
 services:
   db:
-    image: postgis/postgis:17-3.5
+    image: postgis/postgis:19-3.7
     restart: unless-stopped
     # Tuned for a server with 4 cores, 8 GB of RAM and SSD, shared with
     # gpxtiler and Tilekiln. The defaults are for 1 GB of RAM. The import
@@ -82,7 +82,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gpxtiler}
       POSTGRES_DB: gpxtiler
     volumes:
-      - db-data:/var/lib/postgresql/data
+      # PostgreSQL 18 and newer keep the data in /var/lib/postgresql/<version>.
+      - db-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U gpxtiler"]
       interval: 2s
@@ -288,7 +289,7 @@ services:
 
   # A map to look at both tile sets.
   viewer:
-    image: nginx:alpine
+    image: nginx:1.31-alpine
     restart: unless-stopped
     volumes:
       - ./viewer:/usr/share/nginx/html:ro
@@ -305,7 +306,7 @@ services:
   # (/lines/) and the vector tiles (/gps/), with a Let's Encrypt certificate.
   #   docker compose --profile web up -d
   traefik:
-    image: traefik:v3.6
+    image: traefik:v3.8
     restart: unless-stopped
     command:
       - --providers.docker=true
