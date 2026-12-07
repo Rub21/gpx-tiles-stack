@@ -27,12 +27,17 @@
 <div id="panel">
   <label><input type="radio" name="layer" value="png" checked> PNG</label>
   <label><input type="radio" name="layer" value="vector"> Vector (Tilekiln)</label>
-  <span id="modes" title="Each vector tile has one layer per transport mode: show or hide them" hidden>
-    <label><input type="checkbox" data-mode="walk" checked> walk</label>
-    <label><input type="checkbox" data-mode="bike" checked> bike</label>
-    <label><input type="checkbox" data-mode="vehicle" checked> vehicle</label>
-    <label><input type="checkbox" data-mode="plane" checked> plane</label>
-    <label><input type="checkbox" data-mode="unknown" checked> unknown</label>
+  <span id="modes" title="The vector lines have a mode attribute: show or hide each transport mode" hidden>
+    <label><input type="checkbox" data-mode="1" checked> walk</label>
+    <label><input type="checkbox" data-mode="2" checked> bike</label>
+    <label><input type="checkbox" data-mode="3" checked> vehicle</label>
+    <label><input type="checkbox" data-mode="4" checked> plane</label>
+    <label><input type="checkbox" data-mode="0" checked> unknown</label>
+    <select id="tileset" title="The same tiles with another number of directions (compare profile of the stack)">
+      <option value="gps">32 colors</option>
+      <option value="gps-dir8">8 colors</option>
+      <option value="gps-dir0">arrows</option>
+    </select>
   </span>
   <button type="button" id="go-compare" title="Our PNG tiles next to gps-tile.openstreetmap.org, with the load time and size of each tile">Compare PNG with osm.org</button>
   <button type="button" id="go-vector" title="Vector tiles with a grid: size, load time, objects and points of each tile">Inspect vector tiles</button>
@@ -54,7 +59,11 @@ const params = new URLSearchParams(location.search);
 const dev = location.port === "8090";
 const host = location.protocol + "//" + location.hostname;
 const tiles = params.get("png") || (dev ? host + ":8080" : location.origin) + "/lines/{z}/{x}/{y}.png";
-const vectorURL = params.get("vt") || (dev ? host + ":8081" : location.origin) + "/gps/tilejson.json";
+// The tilesets to compare: /gps/ and, with the compare profile of the
+// stack, /gps-dir8/ and /gps-dir0/ (dev ports 8081, 8082, 8083).
+const tilesetPorts = { "gps": 8081, "gps-dir8": 8082, "gps-dir0": 8083 };
+const tilesetURL = (id) => (dev ? host + ":" + tilesetPorts[id] : location.origin) + "/" + id + "/tilejson.json";
+const vectorURL = params.get("vt") || tilesetURL("gps");
 
 // Color of a direction a (0 = east, counterclockwise, as a turn 0-1), the
 // datamaps formula: r, g, b = sin^2(pi * (-(a + 0.5) + k)) for k = 0, 1/3, 2/3.
@@ -66,9 +75,8 @@ function color(a) {
 // dir is 0-31 from the traces layer: 0 = east, 8 = north, 16 = west, 24 = south.
 const lineColor = ["match", ["get", "dir"]];
 for (let d = 0; d < 32; d++) lineColor.push(d, color((d + 0.5) / 32));
-lineColor.push("#808080");
+lineColor.push("#ffffff"); // lines without dir
 
-const modes = ["walk", "bike", "vehicle", "plane", "unknown"];
 const map = new maplibregl.Map({
   container: "map",
   hash: true,
@@ -94,9 +102,8 @@ const map = new maplibregl.Map({
       { id: "background", type: "background", paint: { "background-color": "#000" } },
       { id: "osm", type: "raster", source: "osm", paint: { "raster-opacity": 0.2 } },
       { id: "traces", type: "raster", source: "traces" },
-      // One layer per transport mode, same style for all.
-      ...modes.map((mode) => ({
-        id: "vector-" + mode, type: "line", source: "vector", "source-layer": mode,
+      {
+        id: "vector", type: "line", source: "vector", "source-layer": "traces",
         layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": lineColor,
@@ -104,7 +111,13 @@ const map = new maplibregl.Map({
           // fade 1-10 dims long edges (GPS jumps), like datamaps -g.
           "line-opacity": ["/", ["get", "fade"], 10],
         },
-      })),
+      },
+      // For the tiles without dir: arrows along the lines. The order of the
+      // points is the direction of travel.
+      {
+        id: "vector-arrows", type: "symbol", source: "vector", "source-layer": "traces",
+        layout: { visibility: "none", "symbol-placement": "line", "symbol-spacing": 60, "icon-image": "arrow", "icon-allow-overlap": true },
+      },
     ],
   },
 });
@@ -121,16 +134,33 @@ document.getElementById("go-vector").addEventListener("click", () => {
   location.href = "vector.html" + location.hash;
 });
 
-// A mode layer is shown when the vector tiles are selected and its box is checked.
+// The vector layer shows the lines of the checked modes (mode 0-4).
 const modeBoxes = document.querySelectorAll("#modes input");
 function showLayers() {
   const vector = document.querySelector("input[name=layer]:checked").value === "vector";
   map.setLayoutProperty("traces", "visibility", vector ? "none" : "visible");
   document.getElementById("modes").hidden = !vector;
-  modeBoxes.forEach((box) => {
-    map.setLayoutProperty("vector-" + box.dataset.mode, "visibility", vector && box.checked ? "visible" : "none");
-  });
+  map.setLayoutProperty("vector", "visibility", vector ? "visible" : "none");
+  map.setLayoutProperty("vector-arrows", "visibility", vector && tileset.value === "gps-dir0" ? "visible" : "none");
+  const checked = [...modeBoxes].filter((box) => box.checked).map((box) => Number(box.dataset.mode));
+  const filter = ["in", ["get", "mode"], ["literal", checked]];
+  map.setFilter("vector", filter);
+  map.setFilter("vector-arrows", filter);
 }
+const tileset = document.getElementById("tileset");
+tileset.addEventListener("change", () => {
+  map.getSource("vector").setUrl(tilesetURL(tileset.value));
+  showLayers();
+});
+// The arrow of the vector-arrows layer: a small white triangle pointing right.
+map.on("load", () => {
+  const c = document.createElement("canvas");
+  c.width = c.height = 16;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.beginPath(); ctx.moveTo(3, 3); ctx.lineTo(14, 8); ctx.lineTo(3, 13); ctx.closePath(); ctx.fill();
+  map.addImage("arrow", ctx.getImageData(0, 0, 16, 16));
+});
 document.querySelectorAll("input[name=layer]").forEach((el) => el.addEventListener("change", showLayers));
 modeBoxes.forEach((box) => box.addEventListener("change", showLayers));
 

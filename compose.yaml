@@ -239,6 +239,52 @@ services:
       # Vector tiles are not compressed by Tilekiln; Traefik does it (gzip, br).
       traefik.http.middlewares.compress.compress: true
 
+  # Only to compare (profile "compare"): the same tiles with another
+  # dir_steps, each one a tileset with its own URL and its own stored tiles
+  # (tilekiln/variant.sh).
+  #   /gps-dir8/tilejson.json: 8 directions
+  #   /gps-dir0/tilejson.json: no dir, the lines are merged
+  # The expire files are not applied to these tiles.
+  tilekiln-dir8:
+    <<: *tilekiln
+    environment:
+      <<: *tilekiln-env
+      VARIANT_ID: gps-dir8
+      DIR_STEPS: 8
+      THREADS: ${TILEKILN_THREADS:-2}
+      BASE_URL: ${GPX_TILES_URL:-http://localhost:${TILEKILN_DIR8_PORT:-8082}}
+    entrypoint: ["variant.sh"]
+    ports:
+      - "${TILEKILN_DIR8_PORT:-8082}:8000"
+    labels:
+      traefik.enable: true
+      traefik.http.routers.gps-dir8.rule: Host(`${GPX_TILES_HOST:-localhost}`) && PathPrefix(`/gps-dir8/`)
+      traefik.http.routers.gps-dir8.entrypoints: websecure
+      traefik.http.routers.gps-dir8.tls.certresolver: letsencrypt
+      traefik.http.routers.gps-dir8.middlewares: compress
+      traefik.http.services.gps-dir8.loadbalancer.server.port: 8000
+    profiles: ["compare"]
+
+  tilekiln-dir0:
+    <<: *tilekiln
+    environment:
+      <<: *tilekiln-env
+      VARIANT_ID: gps-dir0
+      DIR_STEPS: 0
+      THREADS: ${TILEKILN_THREADS:-2}
+      BASE_URL: ${GPX_TILES_URL:-http://localhost:${TILEKILN_DIR0_PORT:-8083}}
+    entrypoint: ["variant.sh"]
+    ports:
+      - "${TILEKILN_DIR0_PORT:-8083}:8000"
+    labels:
+      traefik.enable: true
+      traefik.http.routers.gps-dir0.rule: Host(`${GPX_TILES_HOST:-localhost}`) && PathPrefix(`/gps-dir0/`)
+      traefik.http.routers.gps-dir0.entrypoints: websecure
+      traefik.http.routers.gps-dir0.tls.certresolver: letsencrypt
+      traefik.http.routers.gps-dir0.middlewares: compress
+      traefik.http.services.gps-dir0.loadbalancer.server.port: 8000
+    profiles: ["compare"]
+
   # Every RENDER_EXPIRED_EVERY seconds, apply the expire files to the
   # stored vector tiles: draw again the ones of TILEKILN_EXPIRED_ZOOMS,
   # delete the ones above (serve live draws them on the next request).
