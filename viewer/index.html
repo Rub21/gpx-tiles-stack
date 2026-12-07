@@ -13,6 +13,8 @@
     background: #fff; padding: 6px 10px; border-radius: 4px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
   }
+  /* A canvas takes its size from its width attribute unless CSS sets it. */
+  #grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
   #panel label { margin-right: 10px; }
   #panel a { color: #06c; }
   #panel button { margin-right: 4px; }
@@ -24,6 +26,7 @@
 </head>
 <body>
 <div id="map"></div>
+<canvas id="grid"></canvas>
 <div id="panel">
   <label><input type="radio" name="layer" value="png" checked> PNG</label>
   <label><input type="radio" name="layer" value="vector"> Vector (Tilekiln)</label>
@@ -38,9 +41,9 @@
       <option value="gps-dir8">8 colors</option>
       <option value="gps-dir0">arrows</option>
     </select>
+    <label title="Draw the tiles of this zoom with their size (raw / gzip), load time, objects and points"><input type="checkbox" id="show-grid"> Tile sizes</label>
   </span>
   <button type="button" id="go-compare" title="Our PNG tiles next to gps-tile.openstreetmap.org, with the load time and size of each tile">Compare PNG with osm.org</button>
-  <button type="button" id="go-vector" title="Vector tiles with a grid: size, load time, objects and points of each tile">Inspect vector tiles</button>
   <form id="trace-form" title="Draw the lines gpxtiler loaded for a trace over the tiles">
     <label>Trace id <input id="trace-id" type="number" min="1" placeholder="12504140"></label>
     <button type="submit">Show</button>
@@ -63,7 +66,106 @@ const tiles = params.get("png") || (dev ? host + ":8080" : location.origin) + "/
 // stack, /gps-dir8/ and /gps-dir0/ (dev ports 8081, 8082, 8083).
 const tilesetPorts = { "gps": 8081, "gps-dir8": 8082, "gps-dir0": 8083 };
 const tilesetURL = (id) => (dev ? host + ":" + tilesetPorts[id] : location.origin) + "/" + id + "/tilejson.json";
+// The vector tiles are next to the TileJSON, and stop at zoom 14. They go
+// through "meas://" (below), which measures each tile for the grid.
+const vectorTiles = (tilejson) => ["meas://" + tilejson.replace(/tilejson\.json$/, "{z}/{x}/{y}.mvt")];
 const vectorURL = params.get("vt") || tilesetURL("gps");
+
+// --- Tile sizes: every vector tile is loaded with fetch() and measured ---
+const measured = new Map(); // "z/x/y" -> {z, x, y, ms, raw, gzip, features, points, error}
+const pending = new Set();  // "z/x/y" being loaded
+const showGrid = document.getElementById("show-grid");
+// The gzip size comes from the browser's resource timing list, which keeps
+// only 250 requests by default. Keep many more, and start again when full.
+try { performance.setResourceTimingBufferSize(100000); } catch (e) { /* old browser */ }
+performance.addEventListener?.("resourcetimingbufferfull", () => performance.clearResourceTimings());
+
+// --- MVT reading: only what we need (features and points per tile) ---
+function varint(buf, pos) {
+  let v = 0, shift = 0, b;
+  do { b = buf[pos++]; v += (b & 0x7f) * 2 ** shift; shift += 7; } while (b >= 0x80);
+  return [v, pos];
+}
+function skip(buf, pos, wt) {
+  if (wt === 0) return varint(buf, pos)[1];
+  if (wt === 1) return pos + 8;
+  if (wt === 5) return pos + 4;
+  const [len, p] = varint(buf, pos);
+  return p + len;
+}
+// Points of a feature geometry: MoveTo and LineTo commands carry points.
+function geometryPoints(buf, start, end) {
+  let pos = start, points = 0;
+  while (pos < end) {
+    let v; [v, pos] = varint(buf, pos);
+    const cmd = v & 7, count = Math.floor(v / 8);
+    if (cmd === 1 || cmd === 2) {
+      points += count;
+      for (let i = 0; i < count * 2; i++) pos = varint(buf, pos)[1];
+    }
+  }
+  return points;
+}
+function countMVT(buf) {
+  let pos = 0, features = 0, points = 0;
+  while (pos < buf.length) {
+    let key; [key, pos] = varint(buf, pos);
+    const field = Math.floor(key / 8), wt = key & 7;
+    if (field === 3 && wt === 2) {                 // layer
+      let len; [len, pos] = varint(buf, pos);
+      const lend = pos + len;
+      let lp = pos;
+      while (lp < lend) {
+        let lk; [lk, lp] = varint(buf, lp);
+        const lf = Math.floor(lk / 8), lwt = lk & 7;
+        if (lf === 2 && lwt === 2) {               // feature
+          let flen; [flen, lp] = varint(buf, lp);
+          const fend = lp + flen;
+          features++;
+          let fp = lp;
+          while (fp < fend) {
+            let fk; [fk, fp] = varint(buf, fp);
+            const ff = Math.floor(fk / 8), fwt = fk & 7;
+            if (ff === 4 && fwt === 2) {           // geometry
+              let glen; [glen, fp] = varint(buf, fp);
+              points += geometryPoints(buf, fp, fp + glen);
+              fp += glen;
+            } else fp = skip(buf, fp, fwt);
+          }
+          lp = fend;
+        } else lp = skip(buf, lp, lwt);
+      }
+      pos = lend;
+    } else pos = skip(buf, pos, wt);
+  }
+  return { features, points };
+}
+
+maplibregl.addProtocol("meas", async (req, abort) => {
+  const url = req.url.slice("meas://".length);
+  const m = url.match(/\/(\d+)\/(\d+)\/(\d+)\.mvt/);
+  const key = m ? `${m[1]}/${m[2]}/${m[3]}` : url;
+  pending.add(key);
+  const t0 = performance.now();
+  try {
+    // With the grid on, skip the browser cache: a cached tile has no gzip size.
+    const r = await fetch(url, { signal: abort.signal, cache: showGrid.checked ? "no-store" : "default" });
+    const data = await r.arrayBuffer();
+    const ms = performance.now() - t0;
+    const entries = performance.getEntriesByName(r.url || url);
+    const last = entries[entries.length - 1];
+    const gzip = last && last.encodedBodySize ? last.encodedBodySize : null;
+    const counts = r.ok ? countMVT(new Uint8Array(data)) : { features: 0, points: 0 };
+    if (m) measured.set(key, { z: +m[1], x: +m[2], y: +m[3], ms, raw: data.byteLength, gzip, ...counts, error: r.ok ? null : r.status });
+    return { data: r.ok ? data : new ArrayBuffer(0) };
+  } catch (e) {
+    if (m && e.name !== "AbortError") measured.set(key, { z: +m[1], x: +m[2], y: +m[3], error: "failed" });
+    throw e;
+  } finally {
+    pending.delete(key);
+    redraw();
+  }
+});
 
 // Color of a direction a (0 = east, counterclockwise, as a turn 0-1), the
 // datamaps formula: r, g, b = sin^2(pi * (-(a + 0.5) + k)) for k = 0, 1/3, 2/3.
@@ -98,7 +200,7 @@ const map = new maplibregl.Map({
         tiles: [tiles],
         attribution: "GPS traces",
       },
-      vector: { type: "vector", url: vectorURL },
+      vector: { type: "vector", tiles: vectorTiles(vectorURL), maxzoom: 14 },
     },
     layers: [
       { id: "background", type: "background", paint: { "background-color": "#000" } },
@@ -127,19 +229,15 @@ const map = new maplibregl.Map({
 });
 map.addControl(new maplibregl.NavigationControl(), "top-right");
 
-// Open the compare page and the vector inspector at the same place.
-// compare.html (Leaflet) reads #map=zoom/lat/lon with a whole zoom;
-// vector.html (MapLibre) reads the same hash as this page.
+// Open the compare page at the same place. compare.html (Leaflet) reads
+// #map=zoom/lat/lon with a whole zoom.
 document.getElementById("go-compare").addEventListener("click", () => {
   const c = map.getCenter();
   location.href = `compare.html#map=${Math.round(map.getZoom())}/${c.lat.toFixed(5)}/${c.lng.toFixed(5)}`;
 });
-document.getElementById("go-vector").addEventListener("click", () => {
-  location.href = "vector.html" + location.hash;
-});
 
 // The vector layer shows the lines of the checked modes (mode 0-4).
-const modeBoxes = document.querySelectorAll("#modes input");
+const modeBoxes = document.querySelectorAll("#modes input[data-mode]");
 function showLayers() {
   const vector = document.querySelector("input[name=layer]:checked").value === "vector";
   map.setLayoutProperty("traces", "visibility", vector ? "none" : "visible");
@@ -150,21 +248,88 @@ function showLayers() {
   const filter = ["in", ["get", "mode"], ["literal", checked]];
   map.setFilter("vector", filter);
   map.setFilter("vector-arrows", filter);
+  redraw();
 }
 const tileset = document.getElementById("tileset");
-tileset.addEventListener("change", () => {
-  map.getSource("vector").setUrl(tilesetURL(tileset.value));
+// Load the tiles again: another tileset, or the grid was turned on.
+function reloadVector() {
+  measured.clear();
+  map.getSource("vector").setTiles(vectorTiles(tileset.value === "gps" ? vectorURL : tilesetURL(tileset.value)));
   showLayers();
-});
+}
+tileset.addEventListener("change", reloadVector);
+showGrid.addEventListener("change", reloadVector);
+
+// --- the grid: the tiles of the current zoom with their numbers ---
+const canvas = document.getElementById("grid");
+const ctx = canvas.getContext("2d");
+let queued = false;
+function redraw() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; draw(); });
+}
+function tileLngLat(x, y, z) {
+  const n = Math.PI - 2 * Math.PI * y / 2 ** z;
+  return [x / 2 ** z * 360 - 180, 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)))];
+}
+function kb(b) { return b == null ? "?" : b < 1024 ? b + " B" : (b / 1024).toFixed(b < 10240 ? 1 : 0) + " kB"; }
+function sizeColor(b) { return b < 100 * 1024 ? "#2a2" : b < 500 * 1024 ? "#e90" : "#d22"; }
+// Vector tiles are 512 px: the map at zoom z shows the tiles of zoom floor(z).
+// Above zoom 14 the map draws the zoom 14 tiles bigger.
+function currentZ() { return Math.max(0, Math.min(14, Math.floor(map.getZoom()))); }
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  if (!showGrid.checked || document.querySelector("input[name=layer]:checked").value !== "vector") return;
+  const z = currentZ();
+  const b = map.getBounds();
+  const n = 2 ** z;
+  const lon2x = (lon) => Math.floor((lon + 180) / 360 * n);
+  const lat2y = (lat) => Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n);
+  const x0 = Math.max(0, lon2x(b.getWest())), x1 = Math.min(n - 1, lon2x(b.getEast()));
+  const y0 = Math.max(0, lat2y(Math.min(85.05, b.getNorth()))), y1 = Math.min(n - 1, lat2y(Math.max(-85.05, b.getSouth())));
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 400) return; // too many tiles to label
+  ctx.font = "11px ui-monospace, Menlo, monospace";
+  ctx.textBaseline = "top";
+  for (let x = x0; x <= x1; x++) {
+    for (let y = y0; y <= y1; y++) {
+      const a = map.project(tileLngLat(x, y, z));
+      const c = map.project(tileLngLat(x + 1, y + 1, z));
+      const key = `${z}/${x}/${y}`;
+      const t = measured.get(key);
+      ctx.strokeStyle = t && !t.error ? sizeColor(t.raw) : "rgba(255,255,255,.5)";
+      ctx.lineWidth = t && !t.error ? 2 : 1;
+      ctx.strokeRect(a.x + 1, a.y + 1, c.x - a.x - 2, c.y - a.y - 2);
+      const lines = [key];
+      if (t && t.error) lines.push(`error ${t.error}`);
+      else if (t) lines.push(`${kb(t.raw)} / gz ${kb(t.gzip)}`, `${Math.round(t.ms)} ms`, `${t.features} obj · ${t.points.toLocaleString()} pts`);
+      else if (pending.has(key)) lines.push("loading…");
+      const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 8;
+      ctx.fillStyle = "rgba(0,0,0,.7)";
+      ctx.fillRect(a.x + 3, a.y + 3, bw, lines.length * 13 + 4);
+      ctx.fillStyle = t && !t.error ? sizeColor(t.raw) : "#fff";
+      ctx.fillText(lines[0], a.x + 7, a.y + 5);
+      ctx.fillStyle = "#fff";
+      lines.slice(1).forEach((l, i) => ctx.fillText(l, a.x + 7, a.y + 5 + (i + 1) * 13));
+    }
+  }
+}
+map.on("render", redraw);
+window.addEventListener("resize", redraw);
 // The arrow of the vector-arrows layer: a small triangle pointing right.
 // It is added as SDF, so the layer can give it the color of the mode.
 map.on("load", () => {
   const c = document.createElement("canvas");
   c.width = c.height = 16;
-  const ctx = c.getContext("2d");
-  ctx.fillStyle = "#fff";
-  ctx.beginPath(); ctx.moveTo(3, 3); ctx.lineTo(14, 8); ctx.lineTo(3, 13); ctx.closePath(); ctx.fill();
-  map.addImage("arrow", ctx.getImageData(0, 0, 16, 16), { sdf: true });
+  const a = c.getContext("2d");
+  a.fillStyle = "#fff";
+  a.beginPath(); a.moveTo(3, 3); a.lineTo(14, 8); a.lineTo(3, 13); a.closePath(); a.fill();
+  map.addImage("arrow", a.getImageData(0, 0, 16, 16), { sdf: true });
 });
 document.querySelectorAll("input[name=layer]").forEach((el) => el.addEventListener("change", showLayers));
 modeBoxes.forEach((box) => box.addEventListener("change", showLayers));
