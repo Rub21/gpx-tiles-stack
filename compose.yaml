@@ -98,7 +98,7 @@ services:
     <<: *gpxtiler
     restart: "no"
     command: ["import",
-              "-simplified-zooms", "${GPXTILER_SIMPLIFIED_ZOOMS:-5,8,11}",
+              "-simplified-zooms", "${GPXTILER_SIMPLIFIED_ZOOMS:-5,8,11,14}",
               "-expire-dir", "/data/expire/png,/data/expire/vector",
               "-expire-min-zoom", "${GPXTILER_EXPIRE_MIN_ZOOM:-0}",
               "-expire-max-zoom", "${GPXTILER_EXPIRE_MAX_ZOOM:-14}",
