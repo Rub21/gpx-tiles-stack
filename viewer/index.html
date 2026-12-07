@@ -74,7 +74,7 @@ const tilesetPorts = { "gps": 8081, "gps-dir8": 8082, "gps-dir0": 8083 };
 const yearBlocks = ["2011-2013", "2008-2010", "2005-2007"];
 yearBlocks.forEach((years, i) => {
   tilesetPorts["gps-" + years] = 8084 + i;
-  document.getElementById("year-blocks").add(new Option(years.replace("-", "–"), "gps-" + years));
+  document.getElementById("year-blocks").appendChild(new Option(years.replace("-", "–"), "gps-" + years));
 });
 const tilesetURL = (id) => (dev ? host + ":" + tilesetPorts[id] : location.origin) + "/" + id + "/tilejson.json";
 // The vector tiles are next to the TileJSON, and stop at zoom 14. They go
