@@ -285,6 +285,74 @@ services:
       traefik.http.services.gps-dir0.loadbalancer.server.port: 8000
     profiles: ["compare"]
 
+  # Older traces (profile "years"): one tileset per fixed block of 3 years,
+  # with the same layer as /gps/ (tilekiln/variant.sh). /gps/ keeps the
+  # recent years. These blocks are the ones of the 2013 dump.
+  #   /gps-2011-2013/tilejson.json, /gps-2008-2010/..., /gps-2005-2007/...
+  # The expire files are not applied to these tiles yet.
+  tilekiln-2011-2013:
+    <<: *tilekiln
+    environment:
+      <<: *tilekiln-env
+      VARIANT_ID: gps-2011-2013
+      FIRST_YEAR: 2011
+      LAST_YEAR: 2013
+      THREADS: ${TILEKILN_THREADS:-2}
+      BASE_URL: ${GPX_TILES_URL:-http://localhost:${TILEKILN_2011_PORT:-8084}}
+    entrypoint: ["variant.sh"]
+    ports:
+      - "${TILEKILN_2011_PORT:-8084}:8000"
+    labels:
+      traefik.enable: true
+      traefik.http.routers.gps-2011-2013.rule: Host(`${GPX_TILES_HOST:-localhost}`) && PathPrefix(`/gps-2011-2013/`)
+      traefik.http.routers.gps-2011-2013.entrypoints: websecure
+      traefik.http.routers.gps-2011-2013.tls.certresolver: letsencrypt
+      traefik.http.routers.gps-2011-2013.middlewares: compress
+      traefik.http.services.gps-2011-2013.loadbalancer.server.port: 8000
+    profiles: ["years"]
+
+  tilekiln-2008-2010:
+    <<: *tilekiln
+    environment:
+      <<: *tilekiln-env
+      VARIANT_ID: gps-2008-2010
+      FIRST_YEAR: 2008
+      LAST_YEAR: 2010
+      THREADS: ${TILEKILN_THREADS:-2}
+      BASE_URL: ${GPX_TILES_URL:-http://localhost:${TILEKILN_2008_PORT:-8085}}
+    entrypoint: ["variant.sh"]
+    ports:
+      - "${TILEKILN_2008_PORT:-8085}:8000"
+    labels:
+      traefik.enable: true
+      traefik.http.routers.gps-2008-2010.rule: Host(`${GPX_TILES_HOST:-localhost}`) && PathPrefix(`/gps-2008-2010/`)
+      traefik.http.routers.gps-2008-2010.entrypoints: websecure
+      traefik.http.routers.gps-2008-2010.tls.certresolver: letsencrypt
+      traefik.http.routers.gps-2008-2010.middlewares: compress
+      traefik.http.services.gps-2008-2010.loadbalancer.server.port: 8000
+    profiles: ["years"]
+
+  tilekiln-2005-2007:
+    <<: *tilekiln
+    environment:
+      <<: *tilekiln-env
+      VARIANT_ID: gps-2005-2007
+      FIRST_YEAR: 2005
+      LAST_YEAR: 2007
+      THREADS: ${TILEKILN_THREADS:-2}
+      BASE_URL: ${GPX_TILES_URL:-http://localhost:${TILEKILN_2005_PORT:-8086}}
+    entrypoint: ["variant.sh"]
+    ports:
+      - "${TILEKILN_2005_PORT:-8086}:8000"
+    labels:
+      traefik.enable: true
+      traefik.http.routers.gps-2005-2007.rule: Host(`${GPX_TILES_HOST:-localhost}`) && PathPrefix(`/gps-2005-2007/`)
+      traefik.http.routers.gps-2005-2007.entrypoints: websecure
+      traefik.http.routers.gps-2005-2007.tls.certresolver: letsencrypt
+      traefik.http.routers.gps-2005-2007.middlewares: compress
+      traefik.http.services.gps-2005-2007.loadbalancer.server.port: 8000
+    profiles: ["years"]
+
   # Every RENDER_EXPIRED_EVERY seconds, apply the expire files to the
   # stored vector tiles: draw again the ones of TILEKILN_EXPIRED_ZOOMS,
   # delete the ones above (serve live draws them on the next request).

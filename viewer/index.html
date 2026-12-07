@@ -36,10 +36,13 @@
     <label><input type="checkbox" data-mode="3" checked> vehicle</label>
     <label><input type="checkbox" data-mode="4" checked> plane</label>
     <label><input type="checkbox" data-mode="0" checked> unknown</label>
-    <select id="tileset" title="The same tiles with another number of directions (compare profile of the stack)">
-      <option value="gps">32 colors</option>
-      <option value="gps-dir8">8 colors</option>
-      <option value="gps-dir0">arrows</option>
+    <select id="tileset" title="Recent years: the same tiles with another number of directions (compare profile of the stack). Older years: one tileset per block of years (years profile)">
+      <optgroup label="Recent years">
+        <option value="gps">32 colors</option>
+        <option value="gps-dir8">8 colors</option>
+        <option value="gps-dir0">arrows</option>
+      </optgroup>
+      <optgroup label="Older years" id="year-blocks"></optgroup>
     </select>
     <label title="Draw the tiles of this zoom with their size (raw / gzip), load time, objects and points"><input type="checkbox" id="show-grid"> Tile sizes</label>
   </span>
@@ -65,6 +68,14 @@ const tiles = params.get("png") || (dev ? host + ":8080" : location.origin) + "/
 // The tilesets to compare: /gps/ and, with the compare profile of the
 // stack, /gps-dir8/ and /gps-dir0/ (dev ports 8081, 8082, 8083).
 const tilesetPorts = { "gps": 8081, "gps-dir8": 8082, "gps-dir0": 8083 };
+// The tilesets of older traces, /gps-<first year>-<last year>/ (years
+// profile of the stack; dev ports from 8084). These are the blocks of the
+// 2013 dump.
+const yearBlocks = ["2011-2013", "2008-2010", "2005-2007"];
+yearBlocks.forEach((years, i) => {
+  tilesetPorts["gps-" + years] = 8084 + i;
+  document.getElementById("year-blocks").add(new Option(years.replace("-", "–"), "gps-" + years));
+});
 const tilesetURL = (id) => (dev ? host + ":" + tilesetPorts[id] : location.origin) + "/" + id + "/tilejson.json";
 // The vector tiles are next to the TileJSON, and stop at zoom 14. They go
 // through "meas://" (below), which measures each tile for the grid.
