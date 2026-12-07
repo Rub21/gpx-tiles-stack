@@ -75,7 +75,9 @@ function color(a) {
 // dir is 0-31 from the traces layer: 0 = east, 8 = north, 16 = west, 24 = south.
 const lineColor = ["match", ["get", "dir"]];
 for (let d = 0; d < 32; d++) lineColor.push(d, color((d + 0.5) / 32));
-lineColor.push("#ffffff"); // lines without dir
+// Lines without dir (the gps-dir0 tiles): one color per mode.
+const modeColor = ["match", ["get", "mode"], 1, "#ffd54f", 2, "#4dd0e1", 3, "#ff7043", 4, "#ba68c8", "#9e9e9e"];
+lineColor.push(modeColor);
 
 const map = new maplibregl.Map({
   container: "map",
@@ -116,7 +118,9 @@ const map = new maplibregl.Map({
       // points is the direction of travel.
       {
         id: "vector-arrows", type: "symbol", source: "vector", "source-layer": "traces",
-        layout: { visibility: "none", "symbol-placement": "line", "symbol-spacing": 60, "icon-image": "arrow", "icon-allow-overlap": true },
+        // No overlap: where many lines meet, only some arrows are drawn.
+        layout: { visibility: "none", "symbol-placement": "line", "symbol-spacing": 120, "icon-image": "arrow", "icon-size": 0.7, "icon-padding": 6 },
+        paint: { "icon-color": modeColor },
       },
     ],
   },
@@ -152,14 +156,15 @@ tileset.addEventListener("change", () => {
   map.getSource("vector").setUrl(tilesetURL(tileset.value));
   showLayers();
 });
-// The arrow of the vector-arrows layer: a small white triangle pointing right.
+// The arrow of the vector-arrows layer: a small triangle pointing right.
+// It is added as SDF, so the layer can give it the color of the mode.
 map.on("load", () => {
   const c = document.createElement("canvas");
   c.width = c.height = 16;
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#fff";
   ctx.beginPath(); ctx.moveTo(3, 3); ctx.lineTo(14, 8); ctx.lineTo(3, 13); ctx.closePath(); ctx.fill();
-  map.addImage("arrow", ctx.getImageData(0, 0, 16, 16));
+  map.addImage("arrow", ctx.getImageData(0, 0, 16, 16), { sdf: true });
 });
 document.querySelectorAll("input[name=layer]").forEach((el) => el.addEventListener("change", showLayers));
 modeBoxes.forEach((box) => box.addEventListener("change", showLayers));
