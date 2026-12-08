@@ -17,7 +17,7 @@
   #grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
   /* Options of the vector tiles: shown under the panel with "Vector". */
   #modes {
-    position: absolute; top: 84px; left: 10px; z-index: 2; width: 170px;
+    position: absolute; top: 84px; left: 10px; z-index: 2; width: 220px;
     max-height: calc(100% - 110px); overflow-y: auto; box-sizing: border-box;
     background: #fff; padding: 6px 10px 8px; border-radius: 4px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
@@ -25,7 +25,9 @@
   #modes b { display: block; margin: 8px 0 2px; }
   #modes b:first-child { margin-top: 0; }
   #modes label { display: block; margin: 1px 0; }
-  #modes input[type=date] { width: 100%; box-sizing: border-box; }
+  #modes input[type=range] { width: 100%; box-sizing: border-box; margin: 0; }
+  #range-text { font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+  #year-buttons button { margin: 4px 3px 0 0; padding: 1px 5px; }
   #modes i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; }
   #panel label { margin-right: 10px; }
   #panel a { color: #06c; }
@@ -46,14 +48,15 @@
   <label><input type="checkbox" data-mode="3" checked> <i style="background:#ff7043"></i>vehicle</label>
   <label><input type="checkbox" data-mode="4" checked> <i style="background:#ba68c8"></i>plane</label>
   <label><input type="checkbox" data-mode="0" checked> <i style="background:#9e9e9e"></i>unknown</label>
-  <b title="One tileset per year, /gps-<year>/. A map loads the years it wants: check the ones to show">Years</b>
-  <div id="years"></div>
-  <b title="The tiles of 2012 with another number of directions (compare profile of the stack). They are shown in place of the years">Compare 2012</b>
+  <b title="The map loads the tileset of every year in the range, /gps-<year>/, and shows the lines with a date in it. The end of the range is not exact: a line with traces on two days has only the last date">Dates</b>
+  <div id="range-text"></div>
+  <label>From <input type="range" id="from"></label>
+  <label>To <input type="range" id="to"></label>
+  <div id="year-buttons" title="Set the range to one year, or to all the years"></div>
+  <b title="The tiles of 2012 with another number of directions (compare profile of the stack). They are shown in place of the years of the range">Compare 2012</b>
   <label><input type="radio" name="compare" value="" checked> off</label>
   <label><input type="radio" name="compare" value="gps-dir8"> 8 colors</label>
   <label><input type="radio" name="compare" value="gps-dir0"> arrows</label>
-  <b title="Show only the lines with a trace since this day (the date attribute)">Since</b>
-  <input type="date" id="since">
   <b>Inspect</b>
   <label title="Draw the tiles of this zoom with their size (raw / gzip), load time, objects and points"><input type="checkbox" id="show-grid"> Tile sizes</label>
 </div>
@@ -84,18 +87,36 @@ const base = params.get("base") || location.origin;
 const tiles = params.get("png") || (dev ? host + ":8080" : base) + "/lines/{z}/{x}/{y}.png";
 // One vector tileset per year, /gps-<year>/: the first is the one of
 // gpx-vector-tiles as it is, the others come from the years profile of the
-// stack. These are the years of the 2013 dump, plus this year. The first
-// three with data are shown at the start.
+// stack. These are the years of the 2013 dump, plus this year.
 const years = [2026, 2013, 2012, 2011, 2010, 2009];
-const shownAtStart = [2013, 2012, 2011];
 // Dev ports: 8081 for the first year, 8082 and 8083 for the two tilesets
 // of the compare profile, from 8084 for the other years.
 const tilesetPorts = { "gps-dir8": 8082, "gps-dir0": 8083 };
-years.forEach((year, i) => {
-  tilesetPorts["gps-" + year] = i === 0 ? 8081 : 8083 + i;
-  document.getElementById("years").insertAdjacentHTML("beforeend",
-    `<label><input type="checkbox" data-tileset="gps-${year}"${shownAtStart.includes(year) ? " checked" : ""}> ${year}</label>`);
-});
+years.forEach((year, i) => { tilesetPorts["gps-" + year] = i === 0 ? 8081 : 8083 + i; });
+// The range of dates: two sliders that move by month over the months of
+// these years, and a button per year. It starts at the last three years
+// with traces.
+const months = [...years].sort().flatMap((y) => Array.from({ length: 12 }, (_, m) => ({ y, m: m + 1 })));
+const fromSlider = document.getElementById("from"), toSlider = document.getElementById("to");
+const monthOf = (y, m) => months.findIndex((d) => d.y === y && d.m === m);
+function setRange(from, to) {
+  fromSlider.value = from;
+  toSlider.value = to;
+}
+for (const el of [fromSlider, toSlider]) { el.min = 0; el.max = months.length - 1; }
+setRange(monthOf(2011, 1), monthOf(2013, 12));
+for (const year of [...years].sort()) {
+  document.getElementById("year-buttons").insertAdjacentHTML("beforeend", `<button type="button" data-year="${year}">${year}</button>`);
+}
+document.getElementById("year-buttons").insertAdjacentHTML("beforeend", `<button type="button" data-year="all">all</button>`);
+// The range as it is used: the years to load, and the first and the last
+// day as numbers like the date attribute (20240131).
+function dateRange() {
+  const a = months[fromSlider.value], b = months[toSlider.value];
+  const pad = (m) => String(m).padStart(2, "0");
+  document.getElementById("range-text").textContent = `${a.y}-${pad(a.m)} to ${b.y}-${pad(b.m)}`;
+  return { years: years.filter((y) => y >= a.y && y <= b.y), from: a.y * 10000 + a.m * 100 + 1, to: b.y * 10000 + b.m * 100 + 31 };
+}
 // ?vt=<tilejson url> shows that tileset alone, in place of the years.
 const customURL = params.get("vt");
 const tilesetURL = (id) => id === "custom" ? customURL : (dev ? host + ":" + tilesetPorts[id] : base) + "/" + id + "/tilejson.json";
@@ -253,15 +274,14 @@ document.getElementById("go-compare").addEventListener("click", () => {
 });
 
 // The tilesets to show: the one of ?vt=, or the one to compare, or the
-// checked years.
+// years of the range.
 const modeBoxes = document.querySelectorAll("#modes input[data-mode]");
-const yearBoxes = document.querySelectorAll("#years input");
 function activeTilesets() {
   if (document.querySelector("input[name=layer]:checked").value !== "vector") return [];
   if (customURL) return ["custom"];
   const compare = document.querySelector("input[name=compare]:checked").value;
   if (compare) return [compare];
-  return [...yearBoxes].filter((box) => box.checked).map((box) => box.dataset.tileset);
+  return dateRange().years.map((year) => "gps-" + year);
 }
 // One source and one line layer per tileset, under the layers of the
 // trace. gps-dir0 has no dir: it also gets arrows along the lines, the
@@ -300,7 +320,7 @@ function syncVector() {
     shown.add(id);
   }
 }
-// The lines of the checked modes (mode 0-4), since the chosen day.
+// The lines of the checked modes (mode 0-4), with a date in the range.
 function showLayers() {
   const vector = document.querySelector("input[name=layer]:checked").value === "vector";
   map.setLayoutProperty("traces", "visibility", vector ? "none" : "visible");
@@ -309,15 +329,26 @@ function showLayers() {
   const checked = [...modeBoxes].filter((box) => box.checked).map((box) => Number(box.dataset.mode));
   let filter = ["in", ["get", "mode"], ["literal", checked]];
   // date is a number like 20240131: the day of the last trace on the line.
-  const since = Number(document.getElementById("since").value.replaceAll("-", ""));
-  if (since) filter = ["all", filter, [">=", ["get", "date"], since]];
+  // A tileset of ?vt= may have no date: it is not filtered.
+  const range = dateRange();
+  if (!customURL) filter = ["all", filter, [">=", ["get", "date"], range.from], ["<=", ["get", "date"], range.to]];
   for (const id of shown) {
     map.setFilter("vector-" + id, filter);
     if (map.getLayer("arrows-" + id)) map.setFilter("arrows-" + id, filter);
   }
   redraw();
 }
-yearBoxes.forEach((box) => box.addEventListener("change", showLayers));
+// The sliders: "from" never goes after "to".
+fromSlider.addEventListener("input", () => { if (+fromSlider.value > +toSlider.value) toSlider.value = fromSlider.value; showLayers(); });
+toSlider.addEventListener("input", () => { if (+toSlider.value < +fromSlider.value) fromSlider.value = toSlider.value; showLayers(); });
+document.getElementById("year-buttons").addEventListener("click", (e) => {
+  const year = e.target.dataset.year;
+  if (!year) return;
+  if (year === "all") setRange(0, months.length - 1);
+  else setRange(monthOf(+year, 1), monthOf(+year, 12));
+  showLayers();
+});
+dateRange();
 document.querySelectorAll("input[name=compare]").forEach((el) => el.addEventListener("change", showLayers));
 // The grid was turned on or off: load the tiles again, without the cache.
 showGrid.addEventListener("change", () => {
@@ -406,7 +437,6 @@ map.on("load", () => {
 });
 document.querySelectorAll("input[name=layer]").forEach((el) => el.addEventListener("change", showLayers));
 modeBoxes.forEach((box) => box.addEventListener("change", showLayers));
-document.getElementById("since").addEventListener("change", showLayers);
 
 // Show a trace: /traces/{id} of gpxtiler returns the lines it loaded as
 // GeoJSON; they are drawn in white over the tiles, so you can check that
