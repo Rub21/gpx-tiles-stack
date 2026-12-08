@@ -28,7 +28,6 @@
   #modes input[type=range] { width: 100%; box-sizing: border-box; margin: 0; }
   #range-text { font-variant-numeric: tabular-nums; margin-bottom: 2px; }
   #year-buttons button { margin: 4px 3px 0 0; padding: 1px 5px; }
-  #modes i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; }
   #panel label { margin-right: 10px; }
   #panel a { color: #06c; }
   #panel button { margin-right: 4px; }
@@ -42,12 +41,12 @@
 <div id="map"></div>
 <canvas id="grid"></canvas>
 <div id="modes" hidden>
-  <b title="The lines have a mode attribute. The colors are the ones of the arrows option">Transport mode</b>
-  <label><input type="checkbox" data-mode="1" checked> <i style="background:#ffd54f"></i>walk</label>
-  <label><input type="checkbox" data-mode="2" checked> <i style="background:#4dd0e1"></i>bike</label>
-  <label><input type="checkbox" data-mode="3" checked> <i style="background:#ff7043"></i>vehicle</label>
-  <label><input type="checkbox" data-mode="4" checked> <i style="background:#ba68c8"></i>plane</label>
-  <label><input type="checkbox" data-mode="0" checked> <i style="background:#9e9e9e"></i>unknown</label>
+  <b title="The lines have a mode attribute">Transport mode</b>
+  <label><input type="checkbox" data-mode="1" checked> walk</label>
+  <label><input type="checkbox" data-mode="2" checked> bike</label>
+  <label><input type="checkbox" data-mode="3" checked> vehicle</label>
+  <label><input type="checkbox" data-mode="4" checked> plane</label>
+  <label><input type="checkbox" data-mode="0" checked> unknown</label>
   <b title="The map loads the tileset of every year in the range, /gps-<year>/, and shows the lines with a date in it. The end of the range is not exact: a line with traces on two days has only the last date">Dates</b>
   <div id="range-text"></div>
   <label>From <input type="range" id="from"></label>
