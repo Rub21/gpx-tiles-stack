@@ -46,13 +46,13 @@
   <label><input type="checkbox" data-mode="3" checked> <i style="background:#ff7043"></i>vehicle</label>
   <label><input type="checkbox" data-mode="4" checked> <i style="background:#ba68c8"></i>plane</label>
   <label><input type="checkbox" data-mode="0" checked> <i style="background:#9e9e9e"></i>unknown</label>
-  <b title="/gps/: this year and the 2 before it. The other two are the same tiles with another number of directions (compare profile of the stack)">Recent years</b>
-  <label><input type="radio" name="tileset" value="gps" checked> 32 colors</label>
-  <label><input type="radio" name="tileset" value="gps-dir8"> 8 colors</label>
-  <label><input type="radio" name="tileset" value="gps-dir0"> arrows</label>
-  <b title="One tileset per year, /gps-<year>/ (years profile of the stack)">One year</b>
+  <b title="One tileset per year, /gps-<year>/. A map loads the years it wants: check the ones to show">Years</b>
   <div id="years"></div>
-  <b title="Show only the lines with a trace since this day (the date attribute). The recent years have the month, the tilesets of one year have the day">Since</b>
+  <b title="The tiles of 2012 with another number of directions (compare profile of the stack). They are shown in place of the years">Compare 2012</b>
+  <label><input type="radio" name="compare" value="" checked> off</label>
+  <label><input type="radio" name="compare" value="gps-dir8"> 8 colors</label>
+  <label><input type="radio" name="compare" value="gps-dir0"> arrows</label>
+  <b title="Show only the lines with a trace since this day (the date attribute)">Since</b>
   <input type="date" id="since">
   <b>Inspect</b>
   <label title="Draw the tiles of this zoom with their size (raw / gzip), load time, objects and points"><input type="checkbox" id="show-grid"> Tile sizes</label>
@@ -72,33 +72,42 @@
 <script>
 // Viewer for the tiles, over OSM Carto at 20 % opacity: the PNG tiles of
 // gpxtiler (?png=<tile url template>) or the vector tiles of Tilekiln
-// (?vt=<tilejson url>). By default, behind Traefik, /lines/ and /gps/ on
-// this origin; on the dev ports, 8080 and 8081 on this host. The position
+// (?vt=<tilejson url>). By default, behind Traefik, /lines/ and /gps-<year>/
+// on this origin; on the dev ports, 8080 and 8081 on this host. The position
 // is kept in the URL hash.
 const params = new URLSearchParams(location.search);
 const dev = location.port === "8090";
 const host = location.protocol + "//" + location.hostname;
-const tiles = params.get("png") || (dev ? host + ":8080" : location.origin) + "/lines/{z}/{x}/{y}.png";
-// The tilesets to compare: /gps/ and, with the compare profile of the
-// stack, /gps-dir8/ and /gps-dir0/ (dev ports 8081, 8082, 8083).
-const tilesetPorts = { "gps": 8081, "gps-dir8": 8082, "gps-dir0": 8083 };
-// The tilesets of one year, /gps-<year>/ (years profile of the stack; dev
-// ports from 8084). These are the years of the 2013 dump.
-const years = [2013, 2012, 2011, 2010, 2009];
+// ?base=<url> reads the tiles of another server, for example
+// ?base=https://gpx-tiles.example.org with this page opened from a file.
+const base = params.get("base") || location.origin;
+const tiles = params.get("png") || (dev ? host + ":8080" : base) + "/lines/{z}/{x}/{y}.png";
+// One vector tileset per year, /gps-<year>/: the first is the one of
+// gpx-vector-tiles as it is, the others come from the years profile of the
+// stack. These are the years of the 2013 dump, plus this year. The first
+// three with data are shown at the start.
+const years = [2026, 2013, 2012, 2011, 2010, 2009];
+const shownAtStart = [2013, 2012, 2011];
+// Dev ports: 8081 for the first year, 8082 and 8083 for the two tilesets
+// of the compare profile, from 8084 for the other years.
+const tilesetPorts = { "gps-dir8": 8082, "gps-dir0": 8083 };
 years.forEach((year, i) => {
-  tilesetPorts["gps-" + year] = 8084 + i;
+  tilesetPorts["gps-" + year] = i === 0 ? 8081 : 8083 + i;
   document.getElementById("years").insertAdjacentHTML("beforeend",
-    `<label><input type="radio" name="tileset" value="gps-${year}"> ${year}</label>`);
+    `<label><input type="checkbox" data-tileset="gps-${year}"${shownAtStart.includes(year) ? " checked" : ""}> ${year}</label>`);
 });
-const tilesetURL = (id) => (dev ? host + ":" + tilesetPorts[id] : location.origin) + "/" + id + "/tilejson.json";
+// ?vt=<tilejson url> shows that tileset alone, in place of the years.
+const customURL = params.get("vt");
+const tilesetURL = (id) => id === "custom" ? customURL : (dev ? host + ":" + tilesetPorts[id] : base) + "/" + id + "/tilejson.json";
 // The vector tiles are next to the TileJSON, and stop at zoom 14. They go
 // through "meas://" (below), which measures each tile for the grid.
 const vectorTiles = (tilejson) => ["meas://" + tilejson.replace(/tilejson\.json$/, "{z}/{x}/{y}.mvt")];
-const vectorURL = params.get("vt") || tilesetURL("gps");
+// The name of a tileset in its tile URLs: the folder before {z}.
+const tilesetFolder = (id) => tilesetURL(id).split("/").slice(-2)[0];
 
 // --- Tile sizes: every vector tile is loaded with fetch() and measured ---
-const measured = new Map(); // "z/x/y" -> {z, x, y, ms, raw, gzip, features, points, error}
-const pending = new Set();  // "z/x/y" being loaded
+const measured = new Map(); // "folder/z/x/y" -> {ms, raw, gzip, features, points, error}
+const pending = new Set();  // "folder/z/x/y" being loaded
 const showGrid = document.getElementById("show-grid");
 // The gzip size comes from the browser's resource timing list, which keeps
 // only 250 requests by default. Keep many more, and start again when full.
@@ -168,8 +177,8 @@ function countMVT(buf) {
 
 maplibregl.addProtocol("meas", async (req, abort) => {
   const url = req.url.slice("meas://".length);
-  const m = url.match(/\/(\d+)\/(\d+)\/(\d+)\.mvt/);
-  const key = m ? `${m[1]}/${m[2]}/${m[3]}` : url;
+  const m = url.match(/\/([^/]+)\/(\d+)\/(\d+)\/(\d+)\.mvt/);
+  const key = m ? `${m[1]}/${m[2]}/${m[3]}/${m[4]}` : url;
   pending.add(key);
   const t0 = performance.now();
   try {
@@ -181,10 +190,10 @@ maplibregl.addProtocol("meas", async (req, abort) => {
     const last = entries[entries.length - 1];
     const gzip = last && last.encodedBodySize ? last.encodedBodySize : null;
     const counts = r.ok ? countMVT(new Uint8Array(data)) : { features: 0, points: 0 };
-    if (m) measured.set(key, { z: +m[1], x: +m[2], y: +m[3], ms, raw: data.byteLength, gzip, ...counts, error: r.ok ? null : r.status });
+    if (m) measured.set(key, { ms, raw: data.byteLength, gzip, ...counts, error: r.ok ? null : r.status });
     return { data: r.ok ? data : new ArrayBuffer(0) };
   } catch (e) {
-    if (m && e.name !== "AbortError") measured.set(key, { z: +m[1], x: +m[2], y: +m[3], error: "failed" });
+    if (m && e.name !== "AbortError") measured.set(key, { error: "failed" });
     throw e;
   } finally {
     pending.delete(key);
@@ -225,30 +234,12 @@ const map = new maplibregl.Map({
         tiles: [tiles],
         attribution: "GPS traces",
       },
-      vector: { type: "vector", tiles: vectorTiles(vectorURL), maxzoom: 14 },
     },
     layers: [
       { id: "background", type: "background", paint: { "background-color": "#000" } },
       { id: "osm", type: "raster", source: "osm", paint: { "raster-opacity": 0.2 } },
       { id: "traces", type: "raster", source: "traces" },
-      {
-        id: "vector", type: "line", source: "vector", "source-layer": "traces",
-        layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": lineColor,
-          "line-width": 1.2,
-          // fade 1-10 dims long edges (GPS jumps), like datamaps -g.
-          "line-opacity": ["/", ["get", "fade"], 10],
-        },
-      },
-      // For the tiles without dir: arrows along the lines. The order of the
-      // points is the direction of travel.
-      {
-        id: "vector-arrows", type: "symbol", source: "vector", "source-layer": "traces",
-        // No overlap: where many lines meet, only some arrows are drawn.
-        layout: { visibility: "none", "symbol-placement": "line", "symbol-spacing": 120, "icon-image": "arrow", "icon-size": 0.7, "icon-padding": 6 },
-        paint: { "icon-color": modeColor },
-      },
+      // The vector tilesets are added by syncVector, one source per year.
     ],
   },
 });
@@ -261,34 +252,79 @@ document.getElementById("go-compare").addEventListener("click", () => {
   location.href = `compare.html#map=${Math.round(map.getZoom())}/${c.lat.toFixed(5)}/${c.lng.toFixed(5)}`;
 });
 
-// The vector layer shows the lines of the checked modes (mode 0-4).
+// The tilesets to show: the one of ?vt=, or the one to compare, or the
+// checked years.
 const modeBoxes = document.querySelectorAll("#modes input[data-mode]");
+const yearBoxes = document.querySelectorAll("#years input");
+function activeTilesets() {
+  if (document.querySelector("input[name=layer]:checked").value !== "vector") return [];
+  if (customURL) return ["custom"];
+  const compare = document.querySelector("input[name=compare]:checked").value;
+  if (compare) return [compare];
+  return [...yearBoxes].filter((box) => box.checked).map((box) => box.dataset.tileset);
+}
+// One source and one line layer per tileset, under the layers of the
+// trace. gps-dir0 has no dir: it also gets arrows along the lines, the
+// order of the points is the direction of travel.
+const shown = new Set();
+function syncVector() {
+  const active = activeTilesets();
+  for (const id of [...shown]) {
+    if (active.includes(id)) continue;
+    for (const layer of ["arrows-" + id, "vector-" + id]) if (map.getLayer(layer)) map.removeLayer(layer);
+    map.removeSource("vector-" + id);
+    shown.delete(id);
+  }
+  const before = map.getLayer("trace-gpx-halo") ? "trace-gpx-halo" : undefined;
+  for (const id of active) {
+    if (shown.has(id)) continue;
+    map.addSource("vector-" + id, { type: "vector", tiles: vectorTiles(tilesetURL(id)), maxzoom: 14 });
+    map.addLayer({
+      id: "vector-" + id, type: "line", source: "vector-" + id, "source-layer": "traces",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": lineColor,
+        "line-width": 1.2,
+        // fade 1-10 dims long edges (GPS jumps), like datamaps -g.
+        "line-opacity": ["/", ["get", "fade"], 10],
+      },
+    }, before);
+    if (id === "gps-dir0") {
+      map.addLayer({
+        id: "arrows-" + id, type: "symbol", source: "vector-" + id, "source-layer": "traces",
+        // No overlap: where many lines meet, only some arrows are drawn.
+        layout: { "symbol-placement": "line", "symbol-spacing": 120, "icon-image": "arrow", "icon-size": 0.7, "icon-padding": 6 },
+        paint: { "icon-color": modeColor },
+      }, before);
+    }
+    shown.add(id);
+  }
+}
+// The lines of the checked modes (mode 0-4), since the chosen day.
 function showLayers() {
   const vector = document.querySelector("input[name=layer]:checked").value === "vector";
   map.setLayoutProperty("traces", "visibility", vector ? "none" : "visible");
   document.getElementById("modes").hidden = !vector;
-  map.setLayoutProperty("vector", "visibility", vector ? "visible" : "none");
-  map.setLayoutProperty("vector-arrows", "visibility", vector && tileset.value === "gps-dir0" ? "visible" : "none");
+  syncVector();
   const checked = [...modeBoxes].filter((box) => box.checked).map((box) => Number(box.dataset.mode));
   let filter = ["in", ["get", "mode"], ["literal", checked]];
   // date is a number like 20240131: the day of the last trace on the line.
   const since = Number(document.getElementById("since").value.replaceAll("-", ""));
   if (since) filter = ["all", filter, [">=", ["get", "date"], since]];
-  map.setFilter("vector", filter);
-  map.setFilter("vector-arrows", filter);
+  for (const id of shown) {
+    map.setFilter("vector-" + id, filter);
+    if (map.getLayer("arrows-" + id)) map.setFilter("arrows-" + id, filter);
+  }
   redraw();
 }
-// The chosen tileset: one radio of the sidebar.
-const tilesetRadios = document.querySelectorAll("input[name=tileset]");
-const tileset = { get value() { return document.querySelector("input[name=tileset]:checked").value; } };
-// Load the tiles again: another tileset, or the grid was turned on.
-function reloadVector() {
+yearBoxes.forEach((box) => box.addEventListener("change", showLayers));
+document.querySelectorAll("input[name=compare]").forEach((el) => el.addEventListener("change", showLayers));
+// The grid was turned on or off: load the tiles again, without the cache.
+showGrid.addEventListener("change", () => {
   measured.clear();
-  map.getSource("vector").setTiles(vectorTiles(tileset.value === "gps" ? vectorURL : tilesetURL(tileset.value)));
-  showLayers();
-}
-tilesetRadios.forEach((el) => el.addEventListener("change", reloadVector));
-showGrid.addEventListener("change", reloadVector);
+  for (const id of shown) map.getSource("vector-" + id).setTiles(vectorTiles(tilesetURL(id)));
+  redraw();
+});
 
 // --- the grid: the tiles of the current zoom with their numbers ---
 const canvas = document.getElementById("grid");
@@ -331,14 +367,21 @@ function draw() {
       const a = map.project(tileLngLat(x, y, z));
       const c = map.project(tileLngLat(x + 1, y + 1, z));
       const key = `${z}/${x}/${y}`;
-      const t = measured.get(key);
+      // The tile of every tileset shown, added up.
+      const keys = [...shown].map((id) => `${tilesetFolder(id)}/${key}`);
+      const parts = keys.map((k) => measured.get(k)).filter(Boolean);
+      const sum = (f) => parts.reduce((n, p) => n + (p[f] || 0), 0);
+      const t = !parts.length ? null : parts.some((p) => p.error) ? { error: parts.find((p) => p.error).error } : {
+        raw: sum("raw"), gzip: parts.some((p) => p.gzip == null) ? null : sum("gzip"),
+        ms: Math.max(...parts.map((p) => p.ms)), features: sum("features"), points: sum("points"),
+      };
       ctx.strokeStyle = t && !t.error ? sizeColor(t.raw) : "rgba(255,255,255,.5)";
       ctx.lineWidth = t && !t.error ? 2 : 1;
       ctx.strokeRect(a.x + 1, a.y + 1, c.x - a.x - 2, c.y - a.y - 2);
       const lines = [key];
       if (t && t.error) lines.push(`error ${t.error}`);
       else if (t) lines.push(`${kb(t.raw)} / gz ${kb(t.gzip)}`, `${Math.round(t.ms)} ms`, `${t.features} obj · ${t.points.toLocaleString()} pts`);
-      else if (pending.has(key)) lines.push("loading…");
+      else if (keys.some((k) => pending.has(k))) lines.push("loading…");
       const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 8;
       ctx.fillStyle = "rgba(0,0,0,.7)";
       ctx.fillRect(a.x + 3, a.y + 3, bw, lines.length * 13 + 4);

@@ -5,7 +5,7 @@
 # come from .env (see .env.example), or the default after ":-".
 #
 # PNG tiles:    http://localhost:${GPXTILER_PORT:-8080}/lines/{z}/{x}/{y}.png
-# Vector tiles: http://localhost:${TILEKILN_PORT:-8081}/gps/tilejson.json
+# Vector tiles: http://localhost:${TILEKILN_PORT:-8081}/gps-2026/tilejson.json (one tileset per year)
 # Viewer:       http://localhost:${VIEWER_PORT:-8090}/
 name: gpx-tiles
 x-gpxtiler: &gpxtiler
@@ -231,7 +231,9 @@ services:
       - "${TILEKILN_PORT:-8081}:8000"
     labels:
       traefik.enable: true
-      traefik.http.routers.gps.rule: Host(`${GPX_TILES_HOST:-localhost}`) && PathPrefix(`/gps/`)
+      # The tileset of this service is the one of gpx-vector-tiles as it is:
+      # the year in its config.yaml and here go together.
+      traefik.http.routers.gps.rule: Host(`${GPX_TILES_HOST:-localhost}`) && PathPrefix(`/gps-${TILEKILN_YEAR:-2026}/`)
       traefik.http.routers.gps.entrypoints: websecure
       traefik.http.routers.gps.tls.certresolver: letsencrypt
       traefik.http.routers.gps.middlewares: compress
@@ -239,7 +241,7 @@ services:
       # Vector tiles are not compressed by Tilekiln; Traefik does it (gzip, br).
       traefik.http.middlewares.compress.compress: true
 
-  # Only to compare (profile "compare"): the same tiles with another
+  # Only to compare (profile "compare"): the tiles of 2012 with another
   # dir_steps, each one a tileset with its own URL and its own stored tiles
   # (tilekiln/variant.sh).
   #   /gps-dir8/tilejson.json: 8 directions
@@ -251,6 +253,7 @@ services:
       <<: *tilekiln-env
       VARIANT_ID: gps-dir8
       DIR_STEPS: 8
+      YEAR: 2012
       THREADS: ${TILEKILN_THREADS:-2}
       BASE_URL: ${GPX_TILES_URL:-http://localhost:${TILEKILN_DIR8_PORT:-8082}}
     entrypoint: ["variant.sh"]
@@ -271,6 +274,7 @@ services:
       <<: *tilekiln-env
       VARIANT_ID: gps-dir0
       DIR_STEPS: 0
+      YEAR: 2012
       THREADS: ${TILEKILN_THREADS:-2}
       BASE_URL: ${GPX_TILES_URL:-http://localhost:${TILEKILN_DIR0_PORT:-8083}}
     entrypoint: ["variant.sh"]
@@ -285,9 +289,9 @@ services:
       traefik.http.services.gps-dir0.loadbalancer.server.port: 8000
     profiles: ["compare"]
 
-  # Older traces (profile "years"): one tileset per year, with the same
-  # layer as /gps/ (tilekiln/variant.sh). /gps/ keeps the recent years.
-  # These are the years with most traces in the 2013 dump.
+  # More years (profile "years"): one tileset per year, from a copy of the
+  # config with another year (tilekiln/variant.sh). These are the years
+  # with most traces in the 2013 dump.
   #   /gps-2013/tilejson.json, /gps-2012/..., down to /gps-2009/...
   # One thread each: an old year gets few requests, and the process takes
   # 66 MB and not 200 MB.
@@ -297,7 +301,7 @@ services:
     environment:
       <<: *tilekiln-env
       VARIANT_ID: gps-2013
-      ONLY_YEAR: 2013
+      YEAR: 2013
       THREADS: 1
       BASE_URL: ${GPX_TILES_URL:-http://localhost:8084}
     entrypoint: ["variant.sh"]
@@ -317,7 +321,7 @@ services:
     environment:
       <<: *tilekiln-env
       VARIANT_ID: gps-2012
-      ONLY_YEAR: 2012
+      YEAR: 2012
       THREADS: 1
       BASE_URL: ${GPX_TILES_URL:-http://localhost:8085}
     entrypoint: ["variant.sh"]
@@ -337,7 +341,7 @@ services:
     environment:
       <<: *tilekiln-env
       VARIANT_ID: gps-2011
-      ONLY_YEAR: 2011
+      YEAR: 2011
       THREADS: 1
       BASE_URL: ${GPX_TILES_URL:-http://localhost:8086}
     entrypoint: ["variant.sh"]
@@ -357,7 +361,7 @@ services:
     environment:
       <<: *tilekiln-env
       VARIANT_ID: gps-2010
-      ONLY_YEAR: 2010
+      YEAR: 2010
       THREADS: 1
       BASE_URL: ${GPX_TILES_URL:-http://localhost:8087}
     entrypoint: ["variant.sh"]
@@ -377,7 +381,7 @@ services:
     environment:
       <<: *tilekiln-env
       VARIANT_ID: gps-2009
-      ONLY_YEAR: 2009
+      YEAR: 2009
       THREADS: 1
       BASE_URL: ${GPX_TILES_URL:-http://localhost:8088}
     entrypoint: ["variant.sh"]

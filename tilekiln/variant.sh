@@ -2,17 +2,17 @@
 # Serves the vector tiles as another tileset, from a copy of the config of
 # /config with the id VARIANT_ID, so the tiles have their own URL
 # (/VARIANT_ID/) and storage. The copy can change:
+#   YEAR: the year of the traces
 #   DIR_STEPS: the number of directions, to compare the options
-#   ONLY_YEAR: the traces of one year, for the tilesets by year
 set -eu
 mkdir -p /tmp/config
-sed "s/^  id: gps$/  id: $VARIANT_ID/" /config/config.yaml > /tmp/config/config.yaml
+sed "s/^  id: gps-[0-9]*$/  id: $VARIANT_ID/" /config/config.yaml > /tmp/config/config.yaml
 cp /config/traces.sql.jinja2 /tmp/config/traces.sql.jinja2
+if [ -n "${YEAR:-}" ]; then
+  sed -i "s/set year = [0-9]* /set year = $YEAR /" /tmp/config/traces.sql.jinja2
+fi
 if [ -n "${DIR_STEPS:-}" ]; then
   sed -i "s/set dir_steps = [0-9]* /set dir_steps = $DIR_STEPS /" /tmp/config/traces.sql.jinja2
-fi
-if [ -n "${ONLY_YEAR:-}" ]; then
-  sed -i "s/set only_year = [0-9]* /set only_year = $ONLY_YEAR /" /tmp/config/traces.sql.jinja2
 fi
 STORE="--config /tmp/config/config.yaml --storage-host db --storage-dbname gpxtiler"
 # Fails when the storage is already there: that is fine.

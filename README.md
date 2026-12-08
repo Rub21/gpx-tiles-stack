@@ -75,7 +75,7 @@ docker compose up -d update-ids
 # once: create the tile storage in the database (schema tilekiln)
 docker compose run --rm tilekiln-init
 
-# tilekiln: vector tiles on /gps/{z}/{x}/{y}.mvt, drawn on the first request and kept in the database
+# tilekiln: vector tiles of one year on /gps-2026/{z}/{x}/{y}.mvt, drawn on the first request and kept in the database
 docker compose up -d tilekiln
 
 # optional, once: draw the vector tiles of zoom 0-9 in advance (hours)
@@ -112,9 +112,9 @@ The PNG tiles and the vector tiles follow the same plan, like ops does on vector
 |---|---|
 | `http://localhost:8090/` | viewer, PNG or vector |
 | `http://localhost:8080/lines/{z}/{x}/{y}.png` | PNG tiles |
-| `http://localhost:8081/gps/tilejson.json` | vector tiles |
+| `http://localhost:8081/gps-2026/tilejson.json` | vector tiles of one year |
 
-With a domain pointing to the server, Traefik serves everything on it with HTTPS: the viewer on `/`, the PNG tiles on `/lines/`, the vector tiles on `/gps/` (compressed). Set `GPX_TILES_HOST`, `GPX_TILES_URL` and `ACME_EMAIL` in `.env` and run `docker compose --profile web up -d`.
+With a domain pointing to the server, Traefik serves everything on it with HTTPS: the viewer on `/`, the PNG tiles on `/lines/`, the vector tiles on `/gps-<year>/` (compressed). Set `GPX_TILES_HOST`, `GPX_TILES_URL` and `ACME_EMAIL` in `.env` and run `docker compose --profile web up -d`.
 
 Data (database, tiles, expire files) stays in `./data` and the `db-data` volume. To update the code: `git pull` in `gpxtiler` or `gpx-vector-tiles`, then `docker compose up -d --build`. Name the services when a long job (`import`, `render-all`, `tilekiln-zooms`) is running, for example `docker compose up -d --build serve tilekiln`: without names, `db` is recreated too and the job loses its connection.
 
