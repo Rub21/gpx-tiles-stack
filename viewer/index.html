@@ -26,6 +26,35 @@
   #modes b:first-child { margin-top: 0; }
   #modes label { display: block; margin: 1px 0; }
   #modes input[type=range] { width: 100%; box-sizing: border-box; margin: 0; }
+  /* Attributes of the clicked lines of the vector tiles: one card per
+     line, the mode and the date on top, the other attributes below. */
+  #line-info {
+    position: absolute; top: 10px; right: 50px; z-index: 2; width: 230px;
+    max-height: calc(100% - 40px); overflow-y: auto; box-sizing: border-box;
+    background: #fff; border-radius: 4px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
+  }
+  #line-info header {
+    position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 6px 6px 10px; background: #fff; border-bottom: 1px solid #ddd;
+    font-weight: 600;
+  }
+  #line-info header button {
+    border: 0; background: none; padding: 0 6px; font-size: 18px; line-height: 1;
+    color: #777; cursor: pointer; border-radius: 3px;
+  }
+  #line-info header button:hover { background: #eee; color: #000; }
+  #line-info .line { padding: 7px 10px 8px; border-bottom: 1px solid #eee; }
+  #line-info .line:last-child { border-bottom: 0; }
+  #line-info .line:hover { background: #f6f6f6; }
+  #line-info .top { display: flex; justify-content: space-between; align-items: baseline; }
+  #line-info .top b { font-size: 14px; }
+  #line-info .top span { font-variant-numeric: tabular-nums; color: #333; }
+  #line-info dl { display: flex; flex-wrap: wrap; gap: 3px 4px; margin: 5px 0 0; }
+  #line-info dl div { display: flex; border: 1px solid #ddd; border-radius: 3px; font-size: 11px; overflow: hidden; }
+  #line-info dt { padding: 1px 5px; background: #f0f0f0; color: #666; }
+  #line-info dd { margin: 0; padding: 1px 5px; font: 11px ui-monospace, Menlo, monospace; line-height: 15px; }
+  #line-info footer { padding: 6px 10px; color: #777; border-top: 1px solid #ddd; }
   #range-text { font-variant-numeric: tabular-nums; margin-bottom: 2px; }
   #year-buttons button { margin: 4px 3px 0 0; padding: 1px 5px; }
   #panel label { margin-right: 10px; }
@@ -59,6 +88,7 @@
   <b>Inspect</b>
   <label title="Draw the tiles of this zoom with their size (raw / gzip), load time, objects and points"><input type="checkbox" id="show-grid"> Tile sizes</label>
 </div>
+<div id="line-info" hidden></div>
 <div id="panel">
   <label><input type="radio" name="layer" value="png" checked> PNG</label>
   <label><input type="radio" name="layer" value="vector"> Vector (Tilekiln)</label>
@@ -337,6 +367,68 @@ function showLayers() {
   }
   redraw();
 }
+// A click on a line of the vector tiles shows its attributes on the right.
+// The lines are thin, so the click takes the lines 4 px around it.
+const lineInfo = document.getElementById("line-info");
+const modeNames = ["unknown", "walk", "bike", "vehicle", "plane"];
+const dayText = (date) => String(date).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+map.on("click", (e) => {
+  const layers = [...shown].map((id) => "vector-" + id);
+  if (!layers.length) return;
+  const box = [[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]];
+  // A line that crosses two tiles comes twice: keep one of each.
+  const seen = new Set();
+  const lines = map.queryRenderedFeatures(box, { layers }).filter((f) => {
+    const key = f.layer.id + JSON.stringify(f.properties);
+    return !seen.has(key) && seen.add(key);
+  });
+  lineInfo.hidden = !lines.length;
+  if (!lines.length) return;
+  const header = document.createElement("header");
+  const close = document.createElement("button");
+  close.textContent = "\u00d7";
+  close.title = "Close";
+  close.addEventListener("click", () => { lineInfo.hidden = true; });
+  header.append(lines.length === 1 ? "1 line" : lines.length + " lines", close);
+  lineInfo.replaceChildren(header);
+  for (const f of lines.slice(0, 10)) {
+    const { mode, date, ...rest } = f.properties;
+    const card = document.createElement("div");
+    card.className = "line";
+    const top = document.createElement("div");
+    top.className = "top";
+    const name = document.createElement("b");
+    name.textContent = modeNames[mode] || "line";
+    const day = document.createElement("span");
+    day.textContent = date ? dayText(date) : "";
+    top.append(name, day);
+    // The other attributes as they are in the tile, mode with its number.
+    const list = document.createElement("dl");
+    const pairs = [["tileset", f.layer.id.replace("vector-", "")], ["mode", mode], ...Object.entries(rest)];
+    for (const [key, value] of pairs) {
+      if (value === undefined) continue;
+      const pair = document.createElement("div");
+      const dt = document.createElement("dt");
+      dt.textContent = key;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      pair.append(dt, dd);
+      list.append(pair);
+    }
+    card.append(top, list);
+    lineInfo.append(card);
+  }
+  if (lines.length > 10) {
+    const footer = document.createElement("footer");
+    footer.textContent = "Only the first 10 are shown.";
+    lineInfo.append(footer);
+  }
+});
+map.on("mousemove", (e) => {
+  const layers = [...shown].map((id) => "vector-" + id);
+  const box = [[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]];
+  map.getCanvas().style.cursor = layers.length && map.queryRenderedFeatures(box, { layers }).length ? "pointer" : "";
+});
 // The sliders: "from" never goes after "to".
 fromSlider.addEventListener("input", () => { if (+fromSlider.value > +toSlider.value) toSlider.value = fromSlider.value; showLayers(); });
 toSlider.addEventListener("input", () => { if (+toSlider.value < +fromSlider.value) fromSlider.value = toSlider.value; showLayers(); });
