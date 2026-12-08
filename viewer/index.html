@@ -15,6 +15,18 @@
   }
   /* A canvas takes its size from its width attribute unless CSS sets it. */
   #grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+  /* Options of the vector tiles: shown under the panel with "Vector". */
+  #modes {
+    position: absolute; top: 84px; left: 10px; z-index: 2; width: 170px;
+    max-height: calc(100% - 110px); overflow-y: auto; box-sizing: border-box;
+    background: #fff; padding: 6px 10px 8px; border-radius: 4px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
+  }
+  #modes b { display: block; margin: 8px 0 2px; }
+  #modes b:first-child { margin-top: 0; }
+  #modes label { display: block; margin: 1px 0; }
+  #modes input[type=date] { width: 100%; box-sizing: border-box; }
+  #modes i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; }
   #panel label { margin-right: 10px; }
   #panel a { color: #06c; }
   #panel button { margin-right: 4px; }
@@ -27,25 +39,27 @@
 <body>
 <div id="map"></div>
 <canvas id="grid"></canvas>
+<div id="modes" hidden>
+  <b title="The lines have a mode attribute. The colors are the ones of the arrows option">Transport mode</b>
+  <label><input type="checkbox" data-mode="1" checked> <i style="background:#ffd54f"></i>walk</label>
+  <label><input type="checkbox" data-mode="2" checked> <i style="background:#4dd0e1"></i>bike</label>
+  <label><input type="checkbox" data-mode="3" checked> <i style="background:#ff7043"></i>vehicle</label>
+  <label><input type="checkbox" data-mode="4" checked> <i style="background:#ba68c8"></i>plane</label>
+  <label><input type="checkbox" data-mode="0" checked> <i style="background:#9e9e9e"></i>unknown</label>
+  <b title="/gps/: this year and the 2 before it. The other two are the same tiles with another number of directions (compare profile of the stack)">Recent years</b>
+  <label><input type="radio" name="tileset" value="gps" checked> 32 colors</label>
+  <label><input type="radio" name="tileset" value="gps-dir8"> 8 colors</label>
+  <label><input type="radio" name="tileset" value="gps-dir0"> arrows</label>
+  <b title="One tileset per year, /gps-<year>/ (years profile of the stack)">One year</b>
+  <div id="years"></div>
+  <b title="Show only the lines with a trace since this day (the date attribute). The recent years have the month, the tilesets of one year have the day">Since</b>
+  <input type="date" id="since">
+  <b>Inspect</b>
+  <label title="Draw the tiles of this zoom with their size (raw / gzip), load time, objects and points"><input type="checkbox" id="show-grid"> Tile sizes</label>
+</div>
 <div id="panel">
   <label><input type="radio" name="layer" value="png" checked> PNG</label>
   <label><input type="radio" name="layer" value="vector"> Vector (Tilekiln)</label>
-  <span id="modes" title="The vector lines have a mode attribute: show or hide each transport mode" hidden>
-    <label><input type="checkbox" data-mode="1" checked> walk</label>
-    <label><input type="checkbox" data-mode="2" checked> bike</label>
-    <label><input type="checkbox" data-mode="3" checked> vehicle</label>
-    <label><input type="checkbox" data-mode="4" checked> plane</label>
-    <label><input type="checkbox" data-mode="0" checked> unknown</label>
-    <select id="tileset" title="Recent years: the same tiles with another number of directions (compare profile of the stack). Older years: one tileset per block of years (years profile)">
-      <optgroup label="Recent years">
-        <option value="gps">32 colors</option>
-        <option value="gps-dir8">8 colors</option>
-        <option value="gps-dir0">arrows</option>
-      </optgroup>
-      <optgroup label="Older years" id="year-blocks"></optgroup>
-    </select>
-    <label title="Draw the tiles of this zoom with their size (raw / gzip), load time, objects and points"><input type="checkbox" id="show-grid"> Tile sizes</label>
-  </span>
   <button type="button" id="go-compare" title="Our PNG tiles next to gps-tile.openstreetmap.org, with the load time and size of each tile">Compare PNG with osm.org</button>
   <form id="trace-form" title="Draw the lines gpxtiler loaded for a trace over the tiles">
     <label>Trace id <input id="trace-id" type="number" min="1" placeholder="12504140"></label>
@@ -68,13 +82,13 @@ const tiles = params.get("png") || (dev ? host + ":8080" : location.origin) + "/
 // The tilesets to compare: /gps/ and, with the compare profile of the
 // stack, /gps-dir8/ and /gps-dir0/ (dev ports 8081, 8082, 8083).
 const tilesetPorts = { "gps": 8081, "gps-dir8": 8082, "gps-dir0": 8083 };
-// The tilesets of older traces, /gps-<first year>-<last year>/ (years
-// profile of the stack; dev ports from 8084). These are the blocks of the
-// 2013 dump.
-const yearBlocks = ["2011-2013", "2008-2010", "2005-2007"];
-yearBlocks.forEach((years, i) => {
-  tilesetPorts["gps-" + years] = 8084 + i;
-  document.getElementById("year-blocks").appendChild(new Option(years.replace("-", "–"), "gps-" + years));
+// The tilesets of one year, /gps-<year>/ (years profile of the stack; dev
+// ports from 8084). These are the years of the 2013 dump.
+const years = [2013, 2012, 2011, 2010, 2009];
+years.forEach((year, i) => {
+  tilesetPorts["gps-" + year] = 8084 + i;
+  document.getElementById("years").insertAdjacentHTML("beforeend",
+    `<label><input type="radio" name="tileset" value="gps-${year}"> ${year}</label>`);
 });
 const tilesetURL = (id) => (dev ? host + ":" + tilesetPorts[id] : location.origin) + "/" + id + "/tilejson.json";
 // The vector tiles are next to the TileJSON, and stop at zoom 14. They go
@@ -256,19 +270,24 @@ function showLayers() {
   map.setLayoutProperty("vector", "visibility", vector ? "visible" : "none");
   map.setLayoutProperty("vector-arrows", "visibility", vector && tileset.value === "gps-dir0" ? "visible" : "none");
   const checked = [...modeBoxes].filter((box) => box.checked).map((box) => Number(box.dataset.mode));
-  const filter = ["in", ["get", "mode"], ["literal", checked]];
+  let filter = ["in", ["get", "mode"], ["literal", checked]];
+  // date is a number like 20240131: the day of the last trace on the line.
+  const since = Number(document.getElementById("since").value.replaceAll("-", ""));
+  if (since) filter = ["all", filter, [">=", ["get", "date"], since]];
   map.setFilter("vector", filter);
   map.setFilter("vector-arrows", filter);
   redraw();
 }
-const tileset = document.getElementById("tileset");
+// The chosen tileset: one radio of the sidebar.
+const tilesetRadios = document.querySelectorAll("input[name=tileset]");
+const tileset = { get value() { return document.querySelector("input[name=tileset]:checked").value; } };
 // Load the tiles again: another tileset, or the grid was turned on.
 function reloadVector() {
   measured.clear();
   map.getSource("vector").setTiles(vectorTiles(tileset.value === "gps" ? vectorURL : tilesetURL(tileset.value)));
   showLayers();
 }
-tileset.addEventListener("change", reloadVector);
+tilesetRadios.forEach((el) => el.addEventListener("change", reloadVector));
 showGrid.addEventListener("change", reloadVector);
 
 // --- the grid: the tiles of the current zoom with their numbers ---
@@ -344,6 +363,7 @@ map.on("load", () => {
 });
 document.querySelectorAll("input[name=layer]").forEach((el) => el.addEventListener("change", showLayers));
 modeBoxes.forEach((box) => box.addEventListener("change", showLayers));
+document.getElementById("since").addEventListener("change", showLayers);
 
 // Show a trace: /traces/{id} of gpxtiler returns the lines it loaded as
 // GeoJSON; they are drawn in white over the tiles, so you can check that
