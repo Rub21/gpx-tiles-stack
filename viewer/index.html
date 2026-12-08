@@ -8,8 +8,13 @@
 <style>
   html, body, #map { height: 100%; margin: 0; }
   body { background: #000; font: 13px system-ui, sans-serif; }
+  /* The panel and the options under it, in a column: the panel grows
+     with the info of a trace and pushes the options down. */
+  #left {
+    position: absolute; top: 10px; left: 10px; z-index: 2; max-height: calc(100% - 40px);
+    display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  }
   #panel {
-    position: absolute; top: 10px; left: 10px; z-index: 1;
     background: #fff; padding: 6px 10px; border-radius: 4px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
   }
@@ -17,8 +22,7 @@
   #grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
   /* Options of the vector tiles: shown under the panel with "Vector". */
   #modes {
-    position: absolute; top: 84px; left: 10px; z-index: 2; width: 220px;
-    max-height: calc(100% - 110px); overflow-y: auto; box-sizing: border-box;
+    width: 220px; min-height: 0; overflow-y: auto; box-sizing: border-box;
     background: #fff; padding: 6px 10px 8px; border-radius: 4px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
   }
@@ -69,6 +73,19 @@
 <body>
 <div id="map"></div>
 <canvas id="grid"></canvas>
+<div id="line-info" hidden></div>
+<div id="left">
+<div id="panel">
+  <label><input type="radio" name="layer" value="png" checked> PNG</label>
+  <label><input type="radio" name="layer" value="vector"> Vector (Tilekiln)</label>
+  <button type="button" id="go-compare" title="Our PNG tiles next to gps-tile.openstreetmap.org, with the load time and size of each tile">Compare PNG with osm.org</button>
+  <form id="trace-form" title="Draw the lines gpxtiler loaded for a trace over the tiles">
+    <label>Trace id <input id="trace-id" type="number" min="1" placeholder="12504140"></label>
+    <button type="submit">Show</button>
+    <label><input type="checkbox" id="trace-line" checked> line</label>
+    <div id="trace-info"></div>
+  </form>
+</div>
 <div id="modes" hidden>
   <b title="The lines have a mode attribute">Transport mode</b>
   <label><input type="checkbox" data-mode="1" checked> walk</label>
@@ -88,17 +105,6 @@
   <b>Inspect</b>
   <label title="Draw the tiles of this zoom with their size (raw / gzip), load time, objects and points"><input type="checkbox" id="show-grid"> Tile sizes</label>
 </div>
-<div id="line-info" hidden></div>
-<div id="panel">
-  <label><input type="radio" name="layer" value="png" checked> PNG</label>
-  <label><input type="radio" name="layer" value="vector"> Vector (Tilekiln)</label>
-  <button type="button" id="go-compare" title="Our PNG tiles next to gps-tile.openstreetmap.org, with the load time and size of each tile">Compare PNG with osm.org</button>
-  <form id="trace-form" title="Draw the lines gpxtiler loaded for a trace over the tiles">
-    <label>Trace id <input id="trace-id" type="number" min="1" placeholder="12504140"></label>
-    <button type="submit">Show</button>
-    <label><input type="checkbox" id="trace-line" checked> line</label>
-    <div id="trace-info"></div>
-  </form>
 </div>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
