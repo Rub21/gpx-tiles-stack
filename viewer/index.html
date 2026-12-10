@@ -338,10 +338,14 @@ function syncVector() {
       id: "vector-" + id, type: "line", source: "vector-" + id, "source-layer": "traces",
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        "line-color": lineColor,
-        "line-width": 1.2,
-        // fade 1-10 dims long edges (GPS jumps), like datamaps -g.
-        "line-opacity": ["/", ["get", "fade"], 10],
+        // Like the PNG tiles: a line with many traces (n) goes to white.
+        "line-color": ["interpolate", ["linear"], ["get", "n"], 1, lineColor, 8, "#fff"],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.6, 10, 1.2],
+        // fade 1-10 dims long edges (GPS jumps), like datamaps -g. At the
+        // low zooms a line with one trace is dim, so the busy ones stand out.
+        "line-opacity": ["interpolate", ["linear"], ["zoom"],
+          5, ["*", ["/", ["get", "fade"], 10], ["interpolate", ["linear"], ["get", "n"], 1, 0.2, 10, 1]],
+          11, ["/", ["get", "fade"], 10]],
       },
     }, before);
     if (id === "gps-dir0") {
