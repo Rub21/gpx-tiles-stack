@@ -495,8 +495,9 @@ function draw() {
       const a = map.project(tileLngLat(x, y, z));
       const c = map.project(tileLngLat(x + 1, y + 1, z));
       const key = `${z}/${x}/${y}`;
-      // The tile of every tileset shown, added up.
-      const keys = [...shown].map((id) => `${tilesetFolder(id)}/${key}`);
+      // The tile of every tileset shown: one line each, and the total.
+      const ids = [...shown].sort();
+      const keys = ids.map((id) => `${tilesetFolder(id)}/${key}`);
       const parts = keys.map((k) => measured.get(k)).filter(Boolean);
       const sum = (f) => parts.reduce((n, p) => n + (p[f] || 0), 0);
       const t = !parts.length ? null : parts.some((p) => p.error) ? { error: parts.find((p) => p.error).error } : {
@@ -508,8 +509,15 @@ function draw() {
       ctx.strokeRect(a.x + 1, a.y + 1, c.x - a.x - 2, c.y - a.y - 2);
       const lines = [key];
       if (t && t.error) lines.push(`error ${t.error}`);
-      else if (t) lines.push(`${kb(t.raw)} / gz ${kb(t.gzip)}`, `${Math.round(t.ms)} ms`, `${t.features} obj · ${t.points.toLocaleString()} pts`);
+      else if (t) lines.push(`${ids.length > 1 ? "total " : ""}${kb(t.raw)} / gz ${kb(t.gzip)}`, `${Math.round(t.ms)} ms`, `${t.features} obj · ${t.points.toLocaleString()} pts`);
       else if (keys.some((k) => pending.has(k))) lines.push("loading…");
+      if (ids.length > 1) {
+        ids.forEach((id, i) => {
+          const p = measured.get(keys[i]);
+          const text = !p ? (pending.has(keys[i]) ? "loading…" : "-") : p.error ? `error ${p.error}` : `${kb(p.raw)} / gz ${kb(p.gzip)} · ${Math.round(p.ms)} ms`;
+          lines.push(`${tilesetFolder(id)}  ${text}`);
+        });
+      }
       const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 8;
       ctx.fillStyle = "rgba(0,0,0,.7)";
       ctx.fillRect(a.x + 3, a.y + 3, bw, lines.length * 13 + 4);
