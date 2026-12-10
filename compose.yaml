@@ -125,6 +125,13 @@ services:
       traefik.http.routers.lines.entrypoints: websecure
       traefik.http.routers.lines.tls.certresolver: letsencrypt
       traefik.http.services.lines.loadbalancer.server.port: 8080
+      # The small viewer of gpxtiler and /health, on /gpxtiler/.
+      traefik.http.routers.gpxtiler.rule: Host(`${GPX_TILES_HOST:-localhost}`) && PathPrefix(`/gpxtiler/`)
+      traefik.http.routers.gpxtiler.entrypoints: websecure
+      traefik.http.routers.gpxtiler.tls.certresolver: letsencrypt
+      traefik.http.routers.gpxtiler.middlewares: gpxtiler-strip
+      traefik.http.routers.gpxtiler.service: lines
+      traefik.http.middlewares.gpxtiler-strip.stripprefix.prefixes: /gpxtiler
 
   # Draw all the tiles of PRERENDER_ZOOMS in advance, before opening the
   # server: docker compose run --rm render-all. They are slow to draw.
