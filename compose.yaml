@@ -92,14 +92,15 @@ services:
 
   # Load the dump once: docker compose run --rm import
   # -simplified-zooms: zooms with a simplified copy of the lines (changing it needs
-  # a new import). -expire-*: the changed tiles are written to expire files,
-  # the same file in two folders: one for render-expired, one for tilekiln-expired.
+  # a new import). -expire-*: the changed tiles are written to expire files:
+  # one file with all of them for render-expired, and one file per year of
+  # the lines (the folder {year}) for tilekiln-expired.
   import:
     <<: *gpxtiler
     restart: "no"
     command: ["import",
               "-simplified-zooms", "${GPXTILER_SIMPLIFIED_ZOOMS:-5,8,11,13}",
-              "-expire-dir", "/data/expire/png,/data/expire/vector",
+              "-expire-dir", "/data/expire/png,/data/expire/vector/{year}",
               "-expire-min-zoom", "${GPXTILER_EXPIRE_MIN_ZOOM:-0}",
               "-expire-max-zoom", "${GPXTILER_EXPIRE_MAX_ZOOM:-14}",
               "${GPXTILER_DUMP:-/data/gpx-planet-2013.gpx.bz2}"]
@@ -186,7 +187,7 @@ services:
           gpxtiler update -rss
             -site ${GPXTILER_SITE:-https://www.openstreetmap.org}
             -start-id "${GPXTILER_RSS_START_ID:-}"
-            -expire-dir /data/expire/png,/data/expire/vector
+            -expire-dir "/data/expire/png,/data/expire/vector/{year}"
             -expire-min-zoom ${GPXTILER_EXPIRE_MIN_ZOOM:-0}
             -expire-max-zoom ${GPXTILER_EXPIRE_MAX_ZOOM:-14};
           sleep ${GPXTILER_RSS_EVERY:-300};
@@ -202,7 +203,7 @@ services:
       - while true; do
           gpxtiler update -ids "${GPXTILER_IDS:-}"
             -site ${GPXTILER_SITE:-https://www.openstreetmap.org}
-            -expire-dir /data/expire/png,/data/expire/vector
+            -expire-dir "/data/expire/png,/data/expire/vector/{year}"
             -expire-min-zoom ${GPXTILER_EXPIRE_MIN_ZOOM:-0}
             -expire-max-zoom ${GPXTILER_EXPIRE_MAX_ZOOM:-14};
           sleep ${GPXTILER_IDS_EVERY:-86400};
@@ -253,7 +254,7 @@ services:
   # (tilekiln/variant.sh).
   #   /gps-dir8/tilejson.json: 8 directions
   #   /gps-dir0/tilejson.json: no dir, the lines are merged
-  # The expire files are not applied to these tiles.
+  # The expire files are not applied to these two.
   tilekiln-dir8:
     <<: *tilekiln
     environment:
@@ -302,7 +303,7 @@ services:
   #   /gps-2013/tilejson.json, /gps-2012/..., down to /gps-2009/...
   # One thread each: an old year gets few requests, and the process takes
   # 66 MB and not 200 MB.
-  # The expire files are not applied to these tiles yet.
+  # tilekiln-expired applies the expire files of each year to its tileset.
   tilekiln-2013:
     <<: *tilekiln
     environment:
@@ -404,23 +405,22 @@ services:
     profiles: ["years"]
 
   # Every RENDER_EXPIRED_EVERY seconds, apply the expire files to the
-  # stored vector tiles: draw again the ones of TILEKILN_EXPIRED_ZOOMS,
-  # delete the ones above (serve live draws them on the next request).
+  # stored vector tiles (tilekiln/expired.sh). gpxtiler writes one file per
+  # year, so only the tileset of the year that changed is touched: the
+  # tiles of TILEKILN_EXPIRED_ZOOMS are drawn again, the ones above are
+  # deleted (serve live draws them on the next request). The zooms below
+  # wait for tilekiln-daily in the tileset of TILEKILN_YEAR, and are drawn
+  # again here in the other years.
   tilekiln-expired:
     <<: *tilekiln
-    entrypoint: ["sh", "-c"]
-    command:
-      - while true; do
-          for f in /data/expire/vector/expire-*.txt; do
-            [ -e "$$f" ] || continue;
-            awk -F/ -v lo=${TILEKILN_EXPIRED_ZOOMS_MIN:-6} -v hi=${TILEKILN_EXPIRED_ZOOMS_MAX:-9} '$$1 >= lo && $$1 <= hi' "$$f"
-              | tilekiln generate tiles $$STORE $$SRC --num-threads ${TILEKILN_THREADS:-2} --no-progress;
-            awk -F/ -v hi=${TILEKILN_EXPIRED_ZOOMS_MAX:-9} '$$1 > hi' "$$f"
-              | tilekiln storage tiledelete $$STORE;
-            rm -f "$$f";
-          done;
-          sleep ${GPXTILER_RENDER_EXPIRED_EVERY:-300};
-        done
+    environment:
+      <<: *tilekiln-env
+      EXPIRED_MIN: ${TILEKILN_EXPIRED_ZOOMS_MIN:-6}
+      EXPIRED_MAX: ${TILEKILN_EXPIRED_ZOOMS_MAX:-9}
+      DAILY_YEAR: ${TILEKILN_YEAR:-2026}
+      THREADS: ${TILEKILN_THREADS:-2}
+      EVERY: ${GPXTILER_RENDER_EXPIRED_EVERY:-300}
+    entrypoint: ["expired.sh"]
 
   # Every RENDER_DAILY_EVERY seconds, draw again all the vector tiles of
   # TILEKILN_DAILY_ZOOMS, the ones tilekiln-expired does not touch, and

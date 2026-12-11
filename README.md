@@ -62,7 +62,8 @@ docker compose up -d render-daily
 
 ```sh
 # Every GPXTILER_RSS_EVERY seconds (300 = 5 min), load the new traces from the
-# RSS feed of the website and write the expire files for the PNG and vector tiles
+# RSS feed of the website and write the expire files: one for the PNG tiles,
+# and one per year of the traces for the vector tiles (data/expire/vector/2026/)
 docker compose up -d update-rss
 
 # optional: every day, sync with the list of identifiable trace ids (set GPXTILER_IDS)
@@ -81,7 +82,8 @@ docker compose up -d tilekiln
 # optional, once: draw the vector tiles of zoom 0-9 in advance (hours)
 docker compose run -d tilekiln-zooms
 
-# like render-expired and render-daily, for the vector tiles
+# like render-expired and render-daily, for the vector tiles. tilekiln-expired
+# gives the expire file of each year to the tileset of that year only
 docker compose up -d tilekiln-expired
 docker compose up -d tilekiln-daily
 ```
