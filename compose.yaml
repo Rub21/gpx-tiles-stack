@@ -98,7 +98,7 @@ services:
     <<: *gpxtiler
     restart: "no"
     command: ["import",
-              "-simplified-zooms", "${GPXTILER_SIMPLIFIED_ZOOMS:-5,8,11,14}",
+              "-simplified-zooms", "${GPXTILER_SIMPLIFIED_ZOOMS:-5,8,11,13}",
               "-expire-dir", "/data/expire/png,/data/expire/vector",
               "-expire-min-zoom", "${GPXTILER_EXPIRE_MIN_ZOOM:-0}",
               "-expire-max-zoom", "${GPXTILER_EXPIRE_MAX_ZOOM:-14}",
@@ -126,7 +126,7 @@ services:
       traefik.http.routers.lines.tls.certresolver: letsencrypt
       traefik.http.services.lines.loadbalancer.server.port: 8080
       # The small viewer of gpxtiler and /health, on /gpxtiler/.
-      traefik.http.routers.gpxtiler.rule: Host(`${GPX_TILES_HOST:-localhost}`) && PathPrefix(`/gpxtiler/`)
+      traefik.http.routers.gpxtiler.rule: Host(`${GPX_TILES_HOST:-localhost}`) && PathPrefix(`/gpxtiler`)
       traefik.http.routers.gpxtiler.entrypoints: websecure
       traefik.http.routers.gpxtiler.tls.certresolver: letsencrypt
       traefik.http.routers.gpxtiler.middlewares: gpxtiler-strip
