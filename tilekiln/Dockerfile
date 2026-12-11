@@ -4,5 +4,5 @@
 # another way (forkserver) and Tilekiln 0.8.4 fails there.
 FROM python:3.13-slim
 RUN pip install --no-cache-dir "tilekiln==0.8.4" "psycopg[binary]"
-COPY variant.sh /usr/local/bin/variant.sh
+COPY variant.sh expired.sh /usr/local/bin/
 ENTRYPOINT ["tilekiln"]
